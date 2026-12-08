@@ -1,6 +1,6 @@
 # masgeek/composer-scripts
 
-Reusable, framework-agnostic Composer script callbacks for PHP projects — testing, linting, static analysis, dev server, and queue management. Works with Laravel, Symfony, or plain PHP. No framework dependency.
+Reusable, framework-agnostic Composer script callbacks for PHP projects — testing, formatting, static analysis, refactoring, dependency checks, git hooks, and a dev server. Works with Laravel, Symfony, or plain PHP. No framework dependency.
 
 ---
 
@@ -15,7 +15,10 @@ Reusable, framework-agnostic Composer script callbacks for PHP projects — test
 - [Scripts reference](#scripts-reference)
   - [Testing](#testing-masgeekcomposerscriptstesting)
   - [Code Quality](#code-quality-masgeekcomposerscriptscodequality)
-  - [Dev Server](#dev-server)
+  - [Rector, PHP compatibility & git hooks](#rector-php-compatibility--git-hooks)
+  - [CI & dependency audit](#ci--dependency-audit)
+  - [Named-arguments fixer commands](#named-arguments-fixer-commands)
+  - [Dev Server](#dev-server-masgeekcomposerscriptsdevserver)
   - [Dependency Analysis](#dependency-analysis-masgeekcomposerscriptsdeps)
 - [Extending the package](#extending-the-package)
 - [Requirements](#requirements)
@@ -404,6 +407,78 @@ composer check-deps
 
 ---
 
+### Rector, PHP compatibility & git hooks
+
+Each tool is only required when its command runs: [`rector/rector`](https://getrector.com),
+[`phpstan/phpstan`](https://phpstan.org), and `squizlabs/php_codesniffer` + `phpcompatibility/php-compatibility`.
+
+```bash
+# Snapshot today's PHPStan errors into a baseline so only NEW errors fail CI
+composer phpstan:baseline
+
+# Analyse only PHP files changed vs HEAD (plus untracked files) — fast feedback
+composer phpstan:diff
+
+# ...or changed vs a branch, at a stricter level
+composer phpstan:diff -- --base=origin/develop --level=8
+
+# Preview Rector changes without touching files (CI-friendly)
+composer rector:check
+
+# Apply Rector changes (optionally to a path)
+composer rector:fix
+composer rector:fix -- src
+
+# Check code against a PHP version range (default 8.2-)
+composer php:compat
+PHP_COMPAT_VERSION=8.4- composer php:compat -- src
+
+# Install a git pre-commit hook running pint:check + phpstan:diff
+# (never overwrites a hook it did not create)
+composer hooks:install
+```
+
+---
+
+### CI & dependency audit
+
+Chained scripts — they just run other scripts in order and stop at the first failure.
+
+```bash
+# Full pipeline: qa → test:ci → audit
+composer ci
+
+# Outdated direct dependencies, then known security advisories
+composer audit
+
+# Why can't package X be installed / upgraded?
+composer deps:why -- vendor/package 2.0
+```
+
+---
+
+### Named-arguments fixer commands
+
+Rewrites positional arguments to named ones for PHPStan `namedArguments.required` errors.
+Needs the PHPStan rule and `namedArgs` error formatter described in the
+[full guide](docs/named-args-fixer.md).
+
+```bash
+# Preview what would change (nothing is written)
+composer fix:named-args -- --dry-run
+
+# Apply fixes, limited to a path
+composer fix:named-args -- src/Services
+
+# Fix named args, then let PHPStan apply its own auto-fixes
+composer fix:all
+```
+
+Ambiguous calls are reported, never guessed. Every rewritten file is validated with `php -l`
+(skip with `--no-lint`). Run `composer fix:named-args -- --help` for all options.
+
+---
+
 ## Extending the package
 
 Compose package callbacks with project-specific steps in any `scripts` array:
@@ -438,4 +513,4 @@ and only when that specific script is run.
 
 ## Named-arguments fixer
 
-PHPStan-driven rewrite of positional to named arguments: `composer fix:named-args -- --dry-run`. See [docs/named-args-fixer.md](docs/named-args-fixer.md).
+Full guide: [docs/named-args-fixer.md](docs/named-args-fixer.md).

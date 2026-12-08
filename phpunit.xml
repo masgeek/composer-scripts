@@ -17,6 +17,11 @@
         <include>
             <directory>src</directory>
         </include>
+        <exclude>
+            <!-- Only load inside a PHPStan run; verified end to end against PHPStan, not unit-testable here. -->
+            <file>src/NamedArgs/ErrorFormatter.php</file>
+            <file>src/NamedArgs/ParameterResolver.php</file>
+        </exclude>
     </source>
 
 </phpunit>
