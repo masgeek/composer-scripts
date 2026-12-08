@@ -4,6 +4,7 @@ namespace Masgeek\ComposerScripts;
 
 use Composer\Script\Event;
 use Masgeek\ComposerScripts\Support\Runner;
+use RuntimeException;
 
 /**
  * Composer script callbacks for code quality tools (Pint + PHPStan + SonarQube).
@@ -163,9 +164,19 @@ class CodeQuality
         $phpcs = Runner::requireBin($event, 'phpcs', 'squizlabs/php_codesniffer and phpcompatibility/php-compatibility');
         $version = getenv('PHP_COMPAT_VERSION') ?: '8.2-';
 
+        // Options that take their value as a separate argument must not be mistaken for paths.
+        $valueOptions = [
+            '--runtime-set' => 2, '--standard' => 1, '--extensions' => 1, '--ignore' => 1, '--report' => 1,
+            '--report-file' => 1, '--sniffs' => 1, '--exclude' => 1, '--severity' => 1, '--error-severity' => 1,
+            '--warning-severity' => 1, '--basepath' => 1, '--parallel' => 1, '--encoding' => 1, '--tab-width' => 1, '-d' => 1,
+        ];
         $hasPath = false;
-        foreach ($event->getArguments() as $arg) {
-            if (!str_starts_with($arg, '-')) {
+        $arguments = array_values($event->getArguments());
+        for ($i = 0, $n = count($arguments); $i < $n; $i++) {
+            $arg = $arguments[$i];
+            if (isset($valueOptions[$arg])) {
+                $i += $valueOptions[$arg];
+            } elseif (!str_starts_with($arg, '-')) {
                 $hasPath = true;
             }
         }
@@ -184,13 +195,10 @@ class CodeQuality
         $files = [];
 
         foreach ([
-            'git diff --name-only --diff-filter=ACMR ' . escapeshellarg($base) . ' -- "*.php"',
-            'git ls-files --others --exclude-standard -- "*.php"',
+            ['git', 'diff', '-z', '--name-only', '--diff-filter=ACMR', $base, '--', '*.php'],
+            ['git', 'ls-files', '-z', '--others', '--exclude-standard', '--', '*.php'],
         ] as $command) {
-            $output = shell_exec($command . ' 2>&1');
-
-            foreach (preg_split('/\R/', (string) $output) ?: [] as $line) {
-                $line = trim($line);
+            foreach (explode("\0", self::git($command)) as $line) {
                 if ($line !== '' && str_ends_with($line, '.php') && is_file($line)) {
                     $files[$line] = true;
                 }
@@ -198,6 +206,31 @@ class CodeQuality
         }
 
         return array_keys($files);
+    }
+
+    /**
+     * Run git without a shell and return stdout; a failing git (e.g. unknown --base ref) is an error, not "no changes".
+     *
+     * @param  list<string>  $command
+     */
+    private static function git(array $command): string
+    {
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+
+        if (!is_resource($process)) {
+            throw new RuntimeException('Cannot start git.');
+        }
+
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = trim((string) stream_get_contents($pipes[2]));
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        if (proc_close($process) !== 0) {
+            throw new RuntimeException('git ' . $command[1] . ' failed: ' . ($stderr !== '' ? $stderr : 'unknown error'));
+        }
+
+        return $stdout;
     }
 
     /** Alias for analyse — consistent with 'check' naming. */

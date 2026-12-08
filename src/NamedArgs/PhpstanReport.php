@@ -23,6 +23,12 @@ final class PhpstanReport
             throw new InvalidArgumentException('Input is not PHPStan JSON output.');
         }
 
+        $errors = array_filter((array) ($data['errors'] ?? []), 'is_string');
+
+        if ($errors !== []) {
+            throw new InvalidArgumentException('PHPStan reported analysis errors, so the report is incomplete: ' . implode('; ', $errors));
+        }
+
         $grouped = [];
 
         foreach ($data['files'] as $file => $info) {

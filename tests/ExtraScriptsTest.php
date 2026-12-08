@@ -102,6 +102,53 @@ class ExtraScriptsTest extends TestCase
         Hooks::install($event);
     }
 
+    public function test_phpstan_diff_fails_loudly_when_git_cannot_diff_the_base(): void
+    {
+        $repo = $this->createTempDir();
+        $log = $repo . DIRECTORY_SEPARATOR . 'phpstan.log';
+        $this->createLoggingBatch($repo . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . $this->scriptName('phpstan'), $log);
+        $this->writeFile($repo . DIRECTORY_SEPARATOR . 'a.php', "<?php\n");
+        chdir($repo);
+        shell_exec('git init -q && git add a.php && git -c user.name=t -c user.email=t@t commit -q -m init 2>&1');
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('git diff failed');
+
+        CodeQuality::diff($this->createEvent($repo . DIRECTORY_SEPARATOR . 'vendor', ['--base=origin/does-not-exist'], $this->createIoCollector()));
+    }
+
+    public function test_php_compat_keeps_the_default_path_when_options_take_separate_values(): void
+    {
+        $log = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'compat-' . bin2hex(random_bytes(6)) . '.log';
+        $project = $this->bin('phpcs', $log);
+        $vendor = $project . DIRECTORY_SEPARATOR . 'vendor';
+
+        try {
+            CodeQuality::phpCompat($this->createEvent($vendor, ['--runtime-set', 'ignore_warnings_on_exit', '1'], $this->createIoCollector()));
+            CodeQuality::phpCompat($this->createEvent($vendor, ['--runtime-set', 'ignore_warnings_on_exit', '1', 'src'], $this->createIoCollector()));
+            $lines = $this->readLogLines($log);
+        } finally {
+            @unlink($log);
+        }
+
+        $this->assertStringEndsWith(' .', $lines[0]);
+        $this->assertStringEndsWith(' src', $lines[1]);
+        $this->assertStringNotContainsString(' .', substr($lines[1], -6));
+    }
+
+    public function test_hooks_install_reports_a_hook_it_cannot_write(): void
+    {
+        $repo = $this->createTempDir();
+        chdir($repo);
+        shell_exec('git init -q 2>&1');
+        mkdir($repo . DIRECTORY_SEPARATOR . '.git' . DIRECTORY_SEPARATOR . 'hooks' . DIRECTORY_SEPARATOR . 'pre-commit', 0777, true);
+
+        $this->expectException(RuntimeException::class);
+        $this->expectExceptionMessage('Cannot write the pre-commit hook');
+
+        Hooks::install($this->createEvent($repo . DIRECTORY_SEPARATOR . 'vendor', ['--force'], $this->createIoCollector()));
+    }
+
     public function test_hooks_install_outside_a_git_repository_fails(): void
     {
         $dir = $this->createTempDir();
