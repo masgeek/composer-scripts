@@ -25,8 +25,8 @@ use ReflectionFunction;
  */
 final class Fixer
 {
-    /** @var array{namespaced: bool, functions: array<string, true>, imports: array<string, true>} */
-    private array $scope = ['namespaced' => false, 'functions' => [], 'imports' => []];
+    /** @var array{namespaced: bool, functions: array<string, true>, imports: array<string, string>, classes: array<string, string>} */
+    private array $scope = ['namespaced' => false, 'functions' => [], 'imports' => [], 'classes' => []];
 
     /**
      * @param  list<Target>  $targets
@@ -275,13 +275,13 @@ final class Fixer
         $actualName = null;
 
         if ($call instanceof FuncCall && $call->name instanceof Name) {
-            $full = ltrim($call->name->toString(), '\\');
+            $full = $this->resolveFunctionName($call->name);
             $pos = strrpos($full, '\\');
             [$actualQualifier, $actualName] = $pos === false ? ['', $full] : [substr($full, 0, $pos), substr($full, $pos + 1)];
         } elseif (($call instanceof MethodCall || $call instanceof NullsafeMethodCall || $call instanceof StaticCall) && $call->name instanceof Identifier) {
             $actualName = $call->name->name;
             if ($call instanceof StaticCall && $call->class instanceof Name && !in_array(strtolower($call->class->toString()), ['self', 'static', 'parent'], true)) {
-                $actualQualifier = ltrim($call->class->toString(), '\\');
+                $actualQualifier = $this->resolveClassName($call->class);
             }
         }
 
@@ -294,6 +294,40 @@ final class Fixer
         }
 
         return $this->qualifiersAgree($actualQualifier, ltrim($expectedQualifier, '\\'));
+    }
+
+    /** Expand `use function A\\b as c;` aliases and `use A as B;` namespace aliases to the name PHPStan reports. */
+    private function resolveFunctionName(Name $name): string
+    {
+        if ($name->isFullyQualified()) {
+            return ltrim($name->toString(), '\\');
+        }
+
+        $key = strtolower($name->toString());
+
+        if ($name->isUnqualified() && isset($this->scope['imports'][$key])) {
+            return $this->scope['imports'][$key];
+        }
+
+        return $this->resolveClassName($name);
+    }
+
+    private function resolveClassName(Name $name): string
+    {
+        $text = ltrim($name->toString(), '\\');
+
+        if ($name->isFullyQualified()) {
+            return $text;
+        }
+
+        $segments = explode('\\', $text, 2);
+        $first = strtolower($segments[0]);
+
+        if (isset($this->scope['classes'][$first])) {
+            return $this->scope['classes'][$first] . (isset($segments[1]) ? '\\' . $segments[1] : '');
+        }
+
+        return $text;
     }
 
     /**
@@ -314,7 +348,7 @@ final class Fixer
 
     /**
      * @param  array<Node>  $ast
-     * @return array{namespaced: bool, functions: array<string, true>, imports: array<string, true>}
+     * @return array{namespaced: bool, functions: array<string, true>, imports: array<string, string>, classes: array<string, string>}
      */
     private function scopeOf(array $ast): array
     {
@@ -325,8 +359,23 @@ final class Fixer
             /** @var array<string, true> */
             public array $functions = [];
 
-            /** @var array<string, true> */
+            /** @var array<string, string> alias => fully qualified function name */
             public array $imports = [];
+
+            /** @var array<string, string> alias => fully qualified class/namespace name */
+            public array $classes = [];
+
+            private function import(int $type, Node\UseItem $use, string $prefix = ''): void
+            {
+                $full = ($prefix !== '' ? $prefix . '\\' : '') . $use->name->toString();
+                $alias = strtolower($use->getAlias()->name);
+
+                if ($type === Node\Stmt\Use_::TYPE_FUNCTION) {
+                    $this->imports[$alias] = $full;
+                } elseif ($type === Node\Stmt\Use_::TYPE_NORMAL) {
+                    $this->classes[$alias] = $full;
+                }
+            }
 
             public function enterNode(Node $node)
             {
@@ -334,15 +383,13 @@ final class Fixer
                     $this->namespaced = true;
                 } elseif ($node instanceof Node\Stmt\Function_) {
                     $this->functions[strtolower($node->name->name)] = true;
-                } elseif ($node instanceof Node\Stmt\Use_ && $node->type === Node\Stmt\Use_::TYPE_FUNCTION) {
+                } elseif ($node instanceof Node\Stmt\Use_) {
                     foreach ($node->uses as $use) {
-                        $this->imports[strtolower($use->getAlias()->name)] = true;
+                        $this->import($node->type, $use);
                     }
                 } elseif ($node instanceof Node\Stmt\GroupUse) {
                     foreach ($node->uses as $use) {
-                        if ($node->type === Node\Stmt\Use_::TYPE_FUNCTION || $use->type === Node\Stmt\Use_::TYPE_FUNCTION) {
-                            $this->imports[strtolower($use->getAlias()->name)] = true;
-                        }
+                        $this->import($node->type !== Node\Stmt\Use_::TYPE_UNKNOWN ? $node->type : $use->type, $use, $node->prefix->toString());
                     }
                 }
 
@@ -352,7 +399,7 @@ final class Fixer
 
         (new NodeTraverser($visitor))->traverse($ast);
 
-        return ['namespaced' => $visitor->namespaced, 'functions' => $visitor->functions, 'imports' => $visitor->imports];
+        return ['namespaced' => $visitor->namespaced, 'functions' => $visitor->functions, 'imports' => $visitor->imports, 'classes' => $visitor->classes];
     }
 
     /**
