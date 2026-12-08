@@ -11,8 +11,8 @@ use Masgeek\ComposerScripts\Support\Runner;
  * All commands accept extra arguments passed after `--`:
  *
  *   composer pint:fix -- app/Http             # fix only that directory
- *   composer lint:analyse -- --level=8        # pass extra PHPStan flags
- *   composer lint:analyse -- --memory-limit=1G  # or set PHPSTAN_MEMORY_LIMIT=1G (default 256M)
+ *   composer phpstan:analyse -- --level=8        # pass extra PHPStan flags
+ *   composer phpstan:analyse -- --memory-limit=1G  # or set PHPSTAN_MEMORY_LIMIT=1G (default 256M)
  *   composer sonar -- -Dsonar.branch.name=dev # extra sonar-scanner flags
  *
  * Usage in composer.json:
@@ -21,12 +21,9 @@ use Masgeek\ComposerScripts\Support\Runner;
  *   "pint:fix:all": "Masgeek\\ComposerScripts\\CodeQuality::pintFixAll",
  *   "pint:check":   "Masgeek\\ComposerScripts\\CodeQuality::pintCheck",
  *   "pint:repair":  "Masgeek\\ComposerScripts\\CodeQuality::pintRepair",
- *   "lint:fix":     "Masgeek\\ComposerScripts\\CodeQuality::pintFix",
- *   "lint:fix-all": "Masgeek\\ComposerScripts\\CodeQuality::pintFixAll",
- *   "lint:analyse": "Masgeek\\ComposerScripts\\CodeQuality::analyse",
- *   "lint:analyse-fix": "Masgeek\\ComposerScripts\\CodeQuality::analyseFix",
- *   "lint:check":   "Masgeek\\ComposerScripts\\CodeQuality::check",
- *   "lint:all":     "Masgeek\\ComposerScripts\\CodeQuality::all",
+ *   "phpstan:analyse": "Masgeek\\ComposerScripts\\CodeQuality::analyse",
+ *   "phpstan:fix": "Masgeek\\ComposerScripts\\CodeQuality::analyseFix",
+ *   "qa": "Masgeek\\ComposerScripts\\CodeQuality::all",
  *   "sonar":        "Masgeek\\ComposerScripts\\CodeQuality::sonar",
  */
 class CodeQuality

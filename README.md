@@ -78,11 +78,9 @@ Quick-reference of every script injected by the plugin.
 | `pint:fix:all` | `CodeQuality::pintFixAll` | pint (all files) |
 | `pint:check` | `CodeQuality::pintCheck` | pint --test |
 | `pint:repair` | `CodeQuality::pintRepair` | pint --repair |
-| `lint:fix` | `CodeQuality::pintFix` | alias for pint:fix |
-| `lint:fix-all` | `CodeQuality::pintFixAll` | alias for pint:fix:all (dash form) |
-| `lint:analyse` | `CodeQuality::analyse` | phpstan analyse --memory-limit=256M |
-| `lint:check` | `CodeQuality::check` | alias for lint:analyse |
-| `lint:all` | `CodeQuality::all` | pint:check then lint:analyse |
+| `phpstan:analyse` | `CodeQuality::analyse` | phpstan analyse --memory-limit=256M |
+| `phpstan:fix` | `CodeQuality::analyseFix` | phpstan analyse --fix (experimental) |
+| `qa` | `CodeQuality::all` | pint:check then phpstan:analyse |
 | `sonar` | `CodeQuality::sonar` | sonar-scanner |
 | `meta:helper` | `IdeHelper::generate` | artisan ide-helper:generate ¹ |
 | `meta:ide` | `IdeHelper::meta` | artisan ide-helper:meta ¹ |
@@ -98,6 +96,22 @@ Quick-reference of every script injected by the plugin.
 > ¹ Gracefully skips with a warning when `artisan` is not found — safe on non-Laravel projects.
 
 ---
+
+## Upgrading — BREAKING CHANGES
+
+The `lint:*` scripts were removed (no deprecated aliases) because they sounded too similar to `pint:*`.
+Projects calling them through this plugin must switch to the new names:
+
+| Removed | Use instead |
+|---|---|
+| `lint:fix` | `pint:fix` |
+| `lint:fix-all` | `pint:fix:all` |
+| `lint:analyse` | `phpstan:analyse` |
+| `lint:check` | `phpstan:analyse` (code style: `pint:check`) |
+| `lint:all` | `qa` |
+
+Also changed: `phpunit/phpunit` is now a range (`^11.5 || ^12.5 || ^13.4`) instead of an exact pin.
+Scripts you define yourself in `composer.json` (e.g. your own `lint:check`) are never touched by the plugin.
 
 ## Discovering available scripts
 
@@ -121,7 +135,7 @@ Available scripts:
   test:unit                                      ← injected by plugin
   test:feature                                   ← injected by plugin
   pint:fix                                       ← injected by plugin
-  lint:analyse                                   ← injected by plugin
+  phpstan:analyse                                   ← injected by plugin
   model:gen                                      ← injected by plugin
   ...
 ```
@@ -134,7 +148,7 @@ name in your `composer.json` with a `scripts-descriptions` entry:
     "scripts-descriptions": {
         "test":         "Run the full test suite",
         "pint:fix":     "Fix formatting on changed files",
-        "lint:analyse": "Run PHPStan static analysis",
+        "phpstan:analyse": "Run PHPStan static analysis",
         "model:gen":    "Regenerate Eloquent models and IDE annotations",
         "queue:listen": "Start a queue worker — pass --queue=name1,name2 after --"
     }
@@ -173,19 +187,19 @@ composer pest:coverage -- --min=80
 composer pint:fix -- app/Http/Controllers
 
 # Fix a single file
-composer lint:fix-all -- app/Services/AuthService.php
+composer pint:fix:all -- app/Services/AuthService.php
 
 # Check formatting for a single path
 composer pint:check -- app/Models
 
 # PHPStan at a stricter level
-composer lint:analyse -- --level=8
+composer phpstan:analyse -- --level=8
 
 # PHPStan on a specific path
-composer lint:analyse -- app/Services
+composer phpstan:analyse -- app/Services
 
 # PHPStan with a custom config
-composer lint:analyse -- -c phpstan-strict.neon
+composer phpstan:analyse -- -c phpstan-strict.neon
 
 # Listen on specific queues
 composer queue:listen -- --queue=high,default,low
@@ -268,7 +282,7 @@ If you prefer explicit control, copy the entries you need from [`scripts.json`](
     "scripts": {
         "test":          "Masgeek\\ComposerScripts\\Testing::run",
         "pint:fix":      "Masgeek\\ComposerScripts\\CodeQuality::pintFix",
-        "lint:analyse":  "Masgeek\\ComposerScripts\\CodeQuality::analyse",
+        "phpstan:analyse":  "Masgeek\\ComposerScripts\\CodeQuality::analyse",
         "model:gen":     "Masgeek\\ComposerScripts\\IdeHelper::modelGen",
         "dev":           "Masgeek\\ComposerScripts\\DevServer::serve",
         "queue:listen":  "Masgeek\\ComposerScripts\\DevServer::queueListen"
@@ -349,7 +363,7 @@ composer pint:fix -- app/Http
 # Fix everything
 composer pint:fix:all
 # or
-composer lint:fix-all
+composer pint:fix:all
 
 # Check formatting without changing anything (CI-friendly)
 composer pint:check
@@ -361,19 +375,19 @@ composer pint:check -- app/Models
 composer pint:repair
 
 # PHPStan at default level (256 MB memory limit)
-composer lint:analyse
+composer phpstan:analyse
 
 # Stricter level
-composer lint:analyse -- --level=8
+composer phpstan:analyse -- --level=8
 
 # Analyse a single directory
-composer lint:analyse -- app/Services
+composer phpstan:analyse -- app/Services
 
 # Custom PHPStan config
-composer lint:analyse -- -c phpstan-strict.neon
+composer phpstan:analyse -- -c phpstan-strict.neon
 
 # Pint check + PHPStan in one shot (full CI quality gate)
-composer lint:all
+composer qa
 
 # SonarQube scan
 composer sonar
@@ -513,7 +527,7 @@ $ composer model:gen
 Commands that gracefully skip: `meta:helper`, `meta:ide`, `meta:models`, `meta:all`,
 `model:gen`, `test:parallel`, `queue:listen`.
 
-Commands that work without artisan: all `pint:*`, `lint:*`, `test:*` (pest), `sonar`, `check-deps`.
+Commands that work without artisan: all `pint:*`, `phpstan:*`, `test:*` (pest), `sonar`, `check-deps`.
 
 **Forcing a hard failure** — call `Artisan::require()` in your own script class when
 you want an error instead of a silent skip:

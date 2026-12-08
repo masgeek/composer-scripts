@@ -46,19 +46,16 @@ class Plugin implements PluginInterface
         'pest:coverage-xml'  => ['Masgeek\\ComposerScripts\\Testing::coverageXml'],
 
         // ---- Code quality ---------------------------------------------------
-        // pint: prefix (explicit)
+        // Pint (code style)
         'pint:fix'           => ['Masgeek\\ComposerScripts\\CodeQuality::pintFix'],
         'pint:fix:all'       => ['Masgeek\\ComposerScripts\\CodeQuality::pintFixAll'],
         'pint:check'         => ['Masgeek\\ComposerScripts\\CodeQuality::pintCheck'],
         'pint:repair'        => ['Masgeek\\ComposerScripts\\CodeQuality::pintRepair'],
-        // lint: prefix (alternative naming convention)
-        'lint:fix'           => ['Masgeek\\ComposerScripts\\CodeQuality::pintFix'],
-        'lint:fix-all'       => ['Masgeek\\ComposerScripts\\CodeQuality::pintFixAll'],
-        // static analysis
-        'lint:analyse'       => ['Masgeek\\ComposerScripts\\CodeQuality::analyse'],
-        'lint:analyse-fix'   => ['Masgeek\\ComposerScripts\\CodeQuality::analyseFix'],
-        'lint:check'         => ['Masgeek\\ComposerScripts\\CodeQuality::check'],
-        'lint:all'           => ['Masgeek\\ComposerScripts\\CodeQuality::all'],
+        // PHPStan (static analysis)
+        // qa = pint:check + phpstan:analyse
+        'phpstan:analyse'   => ['Masgeek\\ComposerScripts\\CodeQuality::analyse'],
+        'phpstan:fix'       => ['Masgeek\\ComposerScripts\\CodeQuality::analyseFix'],
+        'qa'                => ['Masgeek\\ComposerScripts\\CodeQuality::all'],
         // sonar
         'sonar'              => ['Masgeek\\ComposerScripts\\CodeQuality::sonar'],
 
