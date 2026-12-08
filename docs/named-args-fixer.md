@@ -4,7 +4,7 @@ Rewrites positional arguments to named arguments for PHPStan `namedArguments.req
 (the custom `EnforceNamedArgumentsRule`). Parameter names come from PHPStan itself, so framework,
 facade and internal calls resolve correctly. Calls that cannot be resolved safely are reported, never guessed.
 
-Works on PHP 8.2 – 8.4 (the test suite needs PHP 8.4 because of PHPUnit 13).
+Works on PHP 8.2 – 8.5. CI tests every version (PHPUnit 11 on 8.2, 12 on 8.3, 13 on 8.4+).
 
 ## How it works
 
@@ -72,6 +72,13 @@ RuleErrorBuilder::message(...)
 
 ## Usage
 
+Two scripts, both injected by the plugin:
+
+- `fix:named-args` — named-args fixer only.
+- `fix:all` — fixer, then `phpstan:fix` (`phpstan analyse --fix`). Extra arguments go to the fixer only;
+  if it leaves calls for manual review, `phpstan:fix` still runs and the script fails at the end.
+
+
 ```bash
 composer fix:named-args -- --dry-run            # report only
 composer fix:named-args                         # fix everything
@@ -79,6 +86,10 @@ composer fix:named-args -- --path=app/Http      # limit to a path
 php vendor/bin/phpstan analyse --error-format=namedArgs > report.json
 composer fix:named-args -- --json=report.json   # reuse a saved report
 ```
+
+Memory limit: `--memory-limit=1G`, or the `PHPSTAN_MEMORY_LIMIT` environment variable (default 1G).
+
+Options: `--project`, `--json`, `--phpstan`, `--config`, `--memory-limit`, `--format`, `--path`, `--dry-run`, `--no-lint`; see `--help`.
 
 Exit code: `0` nothing left, `1` some calls skipped or failed lint, `2` usage/runtime error.
 

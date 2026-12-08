@@ -21,6 +21,8 @@ Reusable Composer script callbacks for PHP projects — testing, linting, IDE he
 - [Non-Laravel projects](#non-laravel-projects)
 - [Extending the package](#extending-the-package)
 - [Requirements](#requirements)
+- [Upgrading — breaking changes](#upgrading--breaking-changes)
+- [Named-arguments fixer](#named-arguments-fixer)
 
 ---
 
@@ -78,10 +80,12 @@ Quick-reference of every script injected by the plugin.
 | `pint:fix:all` | `CodeQuality::pintFixAll` | pint (all files) |
 | `pint:check` | `CodeQuality::pintCheck` | pint --test |
 | `pint:repair` | `CodeQuality::pintRepair` | pint --repair |
-| `phpstan:analyse` | `CodeQuality::analyse` | phpstan analyse --memory-limit=256M |
+| `phpstan:analyse` | `CodeQuality::analyse` | phpstan analyse (memory limit: `--memory-limit`, `PHPSTAN_MEMORY_LIMIT`, default 256M) |
 | `phpstan:fix` | `CodeQuality::analyseFix` | phpstan analyse --fix (experimental) |
 | `qa` | `CodeQuality::all` | pint:check then phpstan:analyse |
 | `sonar` | `CodeQuality::sonar` | sonar-scanner |
+| `fix:named-args` | `NamedArgs::fix` | rewrite positional → named args for PHPStan `namedArguments.required` errors ² |
+| `fix:all` | `NamedArgs::all` | `fix:named-args`, then `phpstan:fix` ² |
 | `meta:helper` | `IdeHelper::generate` | artisan ide-helper:generate ¹ |
 | `meta:ide` | `IdeHelper::meta` | artisan ide-helper:meta ¹ |
 | `meta:models` | `IdeHelper::models` | artisan ide-helper:models --write ¹ |
@@ -94,6 +98,8 @@ Quick-reference of every script injected by the plugin.
 | `scripts` | *(alias)* | `composer run-script --list` |
 
 > ¹ Gracefully skips with a warning when `artisan` is not found — safe on non-Laravel projects.
+>
+> ² Needs the PHPStan rule + `namedArgs` error formatter; see [Named-arguments fixer](#named-arguments-fixer).
 
 ---
 
@@ -362,8 +368,6 @@ composer pint:fix -- app/Http
 
 # Fix everything
 composer pint:fix:all
-# or
-composer pint:fix:all
 
 # Check formatting without changing anything (CI-friendly)
 composer pint:check
@@ -385,6 +389,12 @@ composer phpstan:analyse -- app/Services
 
 # Custom PHPStan config
 composer phpstan:analyse -- -c phpstan-strict.neon
+
+# Apply PHPStan's auto-fixable errors (experimental)
+composer phpstan:fix
+
+# Raise the memory limit (flag, or PHPSTAN_MEMORY_LIMIT env var; default 256M)
+composer phpstan:analyse -- --memory-limit=1G
 
 # Pint check + PHPStan in one shot (full CI quality gate)
 composer qa
