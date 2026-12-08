@@ -33,19 +33,3 @@ updates:
       composer-dependencies:
         patterns:
           - "*"
-
-  # Admin interface (pnpm-lock.yaml)
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    open-pull-requests-limit: 5
-    labels:
-      - dependencies
-      - javascript
-    commit-message:
-      prefix: chore
-    groups:
-      npm-dependencies:
-        patterns:
-          - "*"
