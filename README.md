@@ -1,6 +1,6 @@
 # masgeek/composer-scripts
 
-Reusable Composer script callbacks for PHP projects — testing, linting, IDE helpers, model generation, dev server, and queue management. Works with Laravel, Symfony, or plain PHP. No framework dependency.
+Reusable, framework-agnostic Composer script callbacks for PHP projects — testing, linting, static analysis, dev server, and queue management. Works with Laravel, Symfony, or plain PHP. No framework dependency.
 
 ---
 
@@ -15,12 +15,12 @@ Reusable Composer script callbacks for PHP projects — testing, linting, IDE he
 - [Scripts reference](#scripts-reference)
   - [Testing](#testing-masgeekcomposerscriptstesting)
   - [Code Quality](#code-quality-masgeekcomposerscriptscodequality)
-  - [IDE Helper](#ide-helper-masgeekcomposerscriptsidehelper)
-  - [Dev Server & Queue](#dev-server--queue-masgeekcomposerscriptsdevserver)
+  - [Dev Server](#dev-server)
   - [Dependency Analysis](#dependency-analysis-masgeekcomposerscriptsdeps)
-- [Non-Laravel projects](#non-laravel-projects)
 - [Extending the package](#extending-the-package)
 - [Requirements](#requirements)
+- [Upgrading — breaking changes](#upgrading--breaking-changes)
+- [Named-arguments fixer](#named-arguments-fixer)
 
 ---
 
@@ -60,7 +60,7 @@ Quick-reference of every script injected by the plugin.
 
 | Script | Class::method | Notes |
 |--------|--------------|-------|
-| `test` | `Testing::run` | config:clear + pest --bail |
+| `test` | `Testing::run` | pest --bail |
 | `test:unit` | `Testing::unit` | pest tests/Unit |
 | `test:feature` | `Testing::feature` | pest tests/Feature |
 | `test:controllers` | `Testing::controllers` | pest tests/Feature/Http/Controllers |
@@ -69,7 +69,6 @@ Quick-reference of every script injected by the plugin.
 | `test:dirty` | `Testing::dirty` | pest --dirty |
 | `test:ci` | `Testing::ci` | pest (no bail, all failures reported) |
 | `test:file` | `Testing::file` | bare pest, no flags — IDE runner friendly |
-| `test:parallel` | `Testing::parallel` | artisan test --parallel ¹ |
 | `pest:test` | `Testing::file` | alias for test:file |
 | `pest:coverage` | `Testing::coverage` | pest --coverage |
 | `pest:coverage:xml` | `Testing::coverageXml` | Clover XML → storage/coverage/coverage.xml |
@@ -78,24 +77,70 @@ Quick-reference of every script injected by the plugin.
 | `pint:fix:all` | `CodeQuality::pintFixAll` | pint (all files) |
 | `pint:check` | `CodeQuality::pintCheck` | pint --test |
 | `pint:repair` | `CodeQuality::pintRepair` | pint --repair |
-| `lint:fix` | `CodeQuality::pintFix` | alias for pint:fix |
-| `lint:fix-all` | `CodeQuality::pintFixAll` | alias for pint:fix:all (dash form) |
-| `lint:analyse` | `CodeQuality::analyse` | phpstan analyse --memory-limit=256M |
-| `lint:check` | `CodeQuality::check` | alias for lint:analyse |
-| `lint:all` | `CodeQuality::all` | pint:check then lint:analyse |
+| `phpstan:analyse` | `CodeQuality::analyse` | phpstan analyse (memory limit: `--memory-limit`, `PHPSTAN_MEMORY_LIMIT`, default 256M) |
+| `phpstan:fix` | `CodeQuality::analyseFix` | phpstan analyse --fix (experimental) |
+| `qa` | `CodeQuality::all` | pint:check then phpstan:analyse |
+| `phpstan:baseline` | `CodeQuality::baseline` | phpstan analyse --generate-baseline |
+| `phpstan:diff` | `CodeQuality::diff` | analyse only PHP files changed vs `--base=REF` (default HEAD) plus untracked |
+| `rector:fix` | `CodeQuality::rectorFix` | rector process |
+| `rector:check` | `CodeQuality::rectorCheck` | rector process --dry-run |
+| `php:compat` | `CodeQuality::phpCompat` | phpcs PHPCompatibility (`PHP_COMPAT_VERSION`, default `8.2-`) |
+| `ci` | *(chain)* | `qa`, `test:ci`, `audit` |
+| `audit` | *(chain)* | `composer outdated --direct`, then `composer audit` |
+| `deps:why` | *(alias)* | `composer why-not` |
+| `hooks:install` | `Hooks::install` | git pre-commit hook: `pint:check` + `phpstan:diff` |
 | `sonar` | `CodeQuality::sonar` | sonar-scanner |
-| `meta:helper` | `IdeHelper::generate` | artisan ide-helper:generate ¹ |
-| `meta:ide` | `IdeHelper::meta` | artisan ide-helper:meta ¹ |
-| `meta:models` | `IdeHelper::models` | artisan ide-helper:models --write ¹ |
-| `meta:all` | `IdeHelper::all` | all three ide-helper commands ¹ |
-| `model:gen` | `IdeHelper::modelGen` | code:models → ide-helper:models → pint --dirty ¹ |
-| `dev` | `DevServer::serve` | artisan serve or php -S (DEV_PORT env var) |
-| `dev:all` | `DevServer::serveAll` | server + queue + Vite via npx concurrently |
-| `queue:listen` | `DevServer::queueListen` | artisan queue:listen --timeout=0 ¹ |
+| `fix:named-args` | `NamedArgs::fix` | rewrite positional → named args for PHPStan `namedArguments.required` errors ² |
+| `fix:all` | `NamedArgs::all` | `fix:named-args`, then `phpstan:fix` ² |
+| `dev` | `DevServer::serve` | `php -S localhost:$DEV_PORT -t public` (default port 8000) |
 | `check-deps` | `Deps::checkUnused` | composer-unused |
 | `scripts` | *(alias)* | `composer run-script --list` |
 
-> ¹ Gracefully skips with a warning when `artisan` is not found — safe on non-Laravel projects.
+> ² Needs the PHPStan rule + `namedArgs` error formatter; see [Named-arguments fixer](#named-arguments-fixer).
+
+---
+
+## Upgrading — BREAKING CHANGES
+
+The `lint:*` scripts were removed (no deprecated aliases) because they sounded too similar to `pint:*`.
+Projects calling them through this plugin must switch to the new names:
+
+| Removed | Use instead |
+|---|---|
+| `lint:fix` | `pint:fix` |
+| `lint:fix-all` | `pint:fix:all` |
+| `lint:analyse` | `phpstan:analyse` |
+| `lint:check` | `phpstan:analyse` (code style: `pint:check`) |
+| `lint:all` | `qa` |
+
+### Laravel scripts removed
+
+This package is now framework-agnostic. All artisan-based scripts and the `Support\Artisan` helper were
+removed (no aliases). Use [masgeek/artisan-toolkit](https://github.com/masgeek/artisan-toolkit) or run artisan directly:
+
+| Removed | Replacement |
+|---|---|
+| `meta:helper`, `meta:ide`, `meta:models`, `meta:all` | `php artisan ide-helper:generate` / `ide-helper:meta` / `ide-helper:models --write` (artisan-toolkit: `ide:helper`) |
+| `model:gen` | artisan-toolkit `models:generate` |
+| `queue:listen` | artisan-toolkit `queues:listen` |
+| `dev:all` | your project's own `dev` script (e.g. `concurrently`) |
+| `test:parallel` | `php artisan test --parallel` |
+| `test` no longer runs `config:clear` first | run `php artisan config:clear` yourself if needed |
+| `dev` no longer uses `artisan serve` | always `php -S`; use `php artisan serve` directly |
+| `IdeHelper`, `Support\Artisan` classes | removed |
+
+Also changed: `phpunit/phpunit` is now a range (`^11.5 || ^12.5 || ^13.4`) instead of an exact pin.
+Scripts you define yourself in `composer.json` (e.g. your own `lint:check`) are never touched by the plugin.
+
+## Dev Server (`Masgeek\ComposerScripts\DevServer`)
+
+```bash
+composer dev                 # php -S localhost:8000 -t public
+DEV_PORT=9000 composer dev   # custom port
+```
+
+Laravel-specific commands (artisan, queues, IDE helper, model generation) are not part of this package;
+see [masgeek/artisan-toolkit](https://github.com/masgeek/artisan-toolkit).
 
 ---
 
@@ -116,13 +161,12 @@ Scripts defined in your own `composer.json` show a description; plugin-injected 
 Available scripts:
   setup                     Runs the setup script as defined in composer.json
   dev                       Runs the dev script as defined in composer.json
-  queue:all                 Runs the queue:all script as defined in composer.json
   test                                           ← injected by plugin
   test:unit                                      ← injected by plugin
   test:feature                                   ← injected by plugin
   pint:fix                                       ← injected by plugin
-  lint:analyse                                   ← injected by plugin
-  model:gen                                      ← injected by plugin
+  phpstan:analyse                                   ← injected by plugin
+  ci                                             ← injected by plugin
   ...
 ```
 
@@ -134,9 +178,8 @@ name in your `composer.json` with a `scripts-descriptions` entry:
     "scripts-descriptions": {
         "test":         "Run the full test suite",
         "pint:fix":     "Fix formatting on changed files",
-        "lint:analyse": "Run PHPStan static analysis",
-        "model:gen":    "Regenerate Eloquent models and IDE annotations",
-        "queue:listen": "Start a queue worker — pass --queue=name1,name2 after --"
+        "phpstan:analyse": "Run PHPStan static analysis",
+        "ci":           "Style, static analysis, tests and dependency audit"
     }
 }
 ```
@@ -163,9 +206,6 @@ composer test:retry -- --verbose
 # CI run producing a JUnit report
 composer test:ci -- --log-junit=build/test-results/junit.xml
 
-# Parallel tests with a fresh database
-composer test:parallel -- --recreate-databases
-
 # Coverage with a minimum threshold enforced
 composer pest:coverage -- --min=80
 
@@ -173,31 +213,22 @@ composer pest:coverage -- --min=80
 composer pint:fix -- app/Http/Controllers
 
 # Fix a single file
-composer lint:fix-all -- app/Services/AuthService.php
+composer pint:fix:all -- app/Services/AuthService.php
 
 # Check formatting for a single path
 composer pint:check -- app/Models
 
 # PHPStan at a stricter level
-composer lint:analyse -- --level=8
+composer phpstan:analyse -- --level=8
 
 # PHPStan on a specific path
-composer lint:analyse -- app/Services
+composer phpstan:analyse -- app/Services
 
 # PHPStan with a custom config
-composer lint:analyse -- -c phpstan-strict.neon
+composer phpstan:analyse -- -c phpstan-strict.neon
 
-# Listen on specific queues
-composer queue:listen -- --queue=high,default,low
-
-# Queue worker with extra tuning
-composer queue:listen -- --queue=sms,email --sleep=3 --tries=3
-
-# Annotate models in dry-run mode
-composer meta:models -- --no-write
-
-# Reset existing model docblocks
-composer meta:models -- --reset
+# Analyse only files changed against a branch
+composer phpstan:diff -- --base=origin/develop
 
 # SonarQube on a specific branch
 composer sonar -- -Dsonar.branch.name=develop
@@ -214,7 +245,7 @@ Define the script name in your `composer.json` and the plugin leaves it alone. U
 {
     "scripts": {
         "test": [
-            "@php artisan db:seed --class=TestSeeder",
+            "@php bin/seed-test-data.php",
             "Masgeek\\ComposerScripts\\Testing::run"
         ]
     }
@@ -227,26 +258,11 @@ Define the script name in your `composer.json` and the plugin leaves it alone. U
     "scripts": {
         "dev": [
             "Composer\\Config::disableProcessTimeout",
-            "@php artisan serve --port=8700"
+            "@php -S localhost:8700 -t public"
         ]
     }
 }
 ```
-
-**Hardcode a project-specific queue list** so you never have to type it:
-```json
-{
-    "scripts": {
-        "queue:all": [
-            "Composer\\Config::disableProcessTimeout",
-            "@php artisan queue:listen --timeout=0 --queue=broadcast,sms,campaign,archive,zoho"
-        ]
-    }
-}
-```
-
-> The `queue:listen` script injected by the plugin is the ad-hoc tool (pass queues via `--`).
-> A named override like `queue:all` above is the convenience alias for your fixed production stack.
 
 **Replace entirely with a plain shell command:**
 ```json
@@ -268,10 +284,8 @@ If you prefer explicit control, copy the entries you need from [`scripts.json`](
     "scripts": {
         "test":          "Masgeek\\ComposerScripts\\Testing::run",
         "pint:fix":      "Masgeek\\ComposerScripts\\CodeQuality::pintFix",
-        "lint:analyse":  "Masgeek\\ComposerScripts\\CodeQuality::analyse",
-        "model:gen":     "Masgeek\\ComposerScripts\\IdeHelper::modelGen",
-        "dev":           "Masgeek\\ComposerScripts\\DevServer::serve",
-        "queue:listen":  "Masgeek\\ComposerScripts\\DevServer::queueListen"
+        "phpstan:analyse":  "Masgeek\\ComposerScripts\\CodeQuality::analyse",
+        "dev":           "Masgeek\\ComposerScripts\\DevServer::serve"
     }
 }
 ```
@@ -283,9 +297,6 @@ If you prefer explicit control, copy the entries you need from [`scripts.json`](
 ### Testing (`Masgeek\ComposerScripts\Testing`)
 
 Requires [`pestphp/pest`](https://pestphp.com).
-
-`test` clears the Laravel config cache before running (no-op on non-Laravel projects).  
-`test:parallel` uses `artisan test --parallel` and gracefully skips if artisan is absent.
 
 ```bash
 # Full suite — bails on first failure
@@ -315,12 +326,6 @@ composer test:ci
 # CI run with JUnit XML output
 composer test:ci -- --log-junit=build/test-results/junit.xml
 
-# Laravel parallel runner
-composer test:parallel
-
-# Parallel with fresh databases
-composer test:parallel -- --recreate-databases
-
 # HTML coverage report
 composer pest:coverage
 
@@ -348,8 +353,6 @@ composer pint:fix -- app/Http
 
 # Fix everything
 composer pint:fix:all
-# or
-composer lint:fix-all
 
 # Check formatting without changing anything (CI-friendly)
 composer pint:check
@@ -361,19 +364,25 @@ composer pint:check -- app/Models
 composer pint:repair
 
 # PHPStan at default level (256 MB memory limit)
-composer lint:analyse
+composer phpstan:analyse
 
 # Stricter level
-composer lint:analyse -- --level=8
+composer phpstan:analyse -- --level=8
 
 # Analyse a single directory
-composer lint:analyse -- app/Services
+composer phpstan:analyse -- app/Services
 
 # Custom PHPStan config
-composer lint:analyse -- -c phpstan-strict.neon
+composer phpstan:analyse -- -c phpstan-strict.neon
+
+# Apply PHPStan's auto-fixable errors (experimental)
+composer phpstan:fix
+
+# Raise the memory limit (flag, or PHPSTAN_MEMORY_LIMIT env var; default 256M)
+composer phpstan:analyse -- --memory-limit=1G
 
 # Pint check + PHPStan in one shot (full CI quality gate)
-composer lint:all
+composer qa
 
 # SonarQube scan
 composer sonar
@@ -381,104 +390,6 @@ composer sonar
 # SonarQube on a feature branch
 composer sonar -- -Dsonar.branch.name=feat/my-feature
 ```
-
----
-
-### IDE Helper (`Masgeek\ComposerScripts\IdeHelper`)
-
-Requires [`barryvdh/laravel-ide-helper`](https://github.com/barryvdh/laravel-ide-helper).
-All commands **gracefully skip** with a warning when `artisan` is not found.
-
-```bash
-# Generate _ide_helper.php (facades + container bindings)
-composer meta:helper
-
-# Generate .phpstorm.meta.php
-composer meta:ide
-
-# Annotate Eloquent models with @property docblocks
-composer meta:models
-
-# Annotate without writing (dry-run / preview)
-composer meta:models -- --no-write
-
-# Reset and rewrite all existing docblocks
-composer meta:models -- --reset
-
-# All three ide-helper commands in one go
-composer meta:all
-
-# Full model regeneration workflow (code:models → ide-helper → pint)
-composer model:gen
-```
-
-#### `model:gen` — three-step workflow
-
-Replaces the common inline chain:
-
-```bash
-php artisan code:models                 # 1. regenerate Base model classes
-php artisan ide-helper:models --write   # 2. add @property docblocks
-vendor/bin/pint --dirty                 # 3. format generated files
-```
-
-Step 1 requires a package that registers `code:models`
-(e.g. [`masgeek/reliese-laravel-model-gen`](https://github.com/masgeek/reliese-laravel-model-gen)).
-Steps 2 and 3 gracefully skip if the binaries are absent.
-
----
-
-### Dev Server & Queue (`Masgeek\ComposerScripts\DevServer`)
-
-All three commands automatically disable the Composer process timeout so long-running
-processes are never killed after the default 300-second limit.
-
-```bash
-# Start artisan serve on port 8000 (or php -S for non-Laravel)
-composer dev
-
-# Start on a custom port
-DEV_PORT=8700 composer dev          # Linux / macOS
-$env:DEV_PORT=8700; composer dev    # Windows PowerShell
-
-# Start server + queue worker + Vite all at once (requires npx concurrently)
-composer dev:all
-
-# Listen on the default queue
-composer queue:listen
-
-# Listen on specific queues (priority order, left = highest)
-composer queue:listen -- --queue=high,default,low
-
-# Listen with extra tuning flags
-composer queue:listen -- --queue=sms,email --sleep=3 --tries=3
-```
-
-**Port configuration**
-
-`DEV_PORT` controls the port for both `dev` and `dev:all`. Set it in `.env` for a permanent project default:
-
-```
-DEV_PORT=8700
-```
-
-**Project-specific queue shortcut**
-
-`queue:listen` is the generic tool — pass any queues at runtime. For a fixed production
-stack, define a named override in your `composer.json` so you never have to type the list:
-
-```json
-{
-    "scripts": {
-        "queue:all": [
-            "Composer\\Config::disableProcessTimeout",
-            "@php artisan queue:listen --timeout=0 --queue=broadcast,sms,campaign,archive,zoho"
-        ]
-    }
-}
-```
-
-Then just run `composer queue:all`.
 
 ---
 
@@ -493,48 +404,6 @@ composer check-deps
 
 ---
 
-## Non-Laravel projects
-
-Commands that call artisan go through `Support\Artisan`, which resolves the binary:
-
-1. `vendor/bin/artisan` — symlink placed by `laravel/framework`
-2. `php artisan` — script in the project root
-
-If neither exists the command **prints a warning and exits cleanly** (code 0),
-so the Composer script chain is never broken:
-
-```
-$ composer model:gen
-[warning] Skipping 'code:models' — artisan not found (not a Laravel project?).
-[warning] Skipping 'ide-helper:models --write' — artisan not found (not a Laravel project?).
-> vendor/bin/pint --dirty
-```
-
-Commands that gracefully skip: `meta:helper`, `meta:ide`, `meta:models`, `meta:all`,
-`model:gen`, `test:parallel`, `queue:listen`.
-
-Commands that work without artisan: all `pint:*`, `lint:*`, `test:*` (pest), `sonar`, `check-deps`.
-
-**Forcing a hard failure** — call `Artisan::require()` in your own script class when
-you want an error instead of a silent skip:
-
-```php
-use Masgeek\ComposerScripts\Support\Artisan;
-use Composer\Script\Event;
-
-class MyScripts
-{
-    public static function deploy(Event $event): void
-    {
-        Artisan::require($event, 'config:cache');   // throws if artisan absent
-        Artisan::require($event, 'route:cache');
-        Artisan::require($event, 'view:cache');
-    }
-}
-```
-
----
-
 ## Extending the package
 
 Compose package callbacks with project-specific steps in any `scripts` array:
@@ -542,19 +411,14 @@ Compose package callbacks with project-specific steps in any `scripts` array:
 ```json
 {
     "scripts": {
-        "ci": [
+        "verify": [
             "Masgeek\\ComposerScripts\\CodeQuality::pintCheck",
             "Masgeek\\ComposerScripts\\CodeQuality::analyse",
             "Masgeek\\ComposerScripts\\Testing::ci",
             "Masgeek\\ComposerScripts\\CodeQuality::sonar"
         ],
         "fresh": [
-            "@php artisan migrate:fresh --seed",
-            "Masgeek\\ComposerScripts\\IdeHelper::modelGen"
-        ],
-        "queue:all": [
-            "Composer\\Config::disableProcessTimeout",
-            "@php artisan queue:listen --timeout=0 --queue=broadcast,sms,campaign,archive,zoho,map-network,call-back"
+            "@php bin/migrate-fresh.php"
         ]
     }
 }
@@ -564,9 +428,14 @@ Compose package callbacks with project-specific steps in any `scripts` array:
 
 ## Requirements
 
-- PHP **8.2+**
+- PHP **8.2 – 8.5** (CI matrix; PHPUnit 11 on 8.2, 12 on 8.3, 13 on 8.4+)
 - Composer **2.x**
 
-No framework dependency — works with Laravel, Symfony, or plain PHP projects.
+Framework-agnostic — works with Laravel, Symfony, or plain PHP projects. Laravel/artisan commands live in
+[masgeek/artisan-toolkit](https://github.com/masgeek/artisan-toolkit).
 Each script only requires its own tool (`pest`, `pint`, `phpstan`, `sonar-scanner`, etc.)
 and only when that specific script is run.
+
+## Named-arguments fixer
+
+PHPStan-driven rewrite of positional to named arguments: `composer fix:named-args -- --dry-run`. See [docs/named-args-fixer.md](docs/named-args-fixer.md).

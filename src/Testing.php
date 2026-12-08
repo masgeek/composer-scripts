@@ -3,18 +3,16 @@
 namespace Masgeek\ComposerScripts;
 
 use Composer\Script\Event;
-use Masgeek\ComposerScripts\Support\Artisan;
 use Masgeek\ComposerScripts\Support\Runner;
 
 /**
- * Composer script callbacks for running Pest tests and artisan test.
+ * Composer script callbacks for running Pest tests.
  *
  * All commands accept extra arguments passed after `--`:
  *
  *   composer test -- --filter=SomeTest        # run a single test
  *   composer test:unit -- --stop-on-failure   # extra pest flags
  *   composer pest:coverage -- --min=80        # enforce minimum coverage
- *   composer test:parallel -- --recreate-databases
  *
  * Usage in composer.json:
  *
@@ -27,18 +25,16 @@ use Masgeek\ComposerScripts\Support\Runner;
  *   "test:retry":        "Masgeek\\ComposerScripts\\Testing::retry",
  *   "test:dirty":        "Masgeek\\ComposerScripts\\Testing::dirty",
  *   "test:file":         "Masgeek\\ComposerScripts\\Testing::file",
- *   "test:parallel":     "Masgeek\\ComposerScripts\\Testing::parallel",
  *   "pest:test":         "Masgeek\\ComposerScripts\\Testing::file",
  *   "pest:coverage":     "Masgeek\\ComposerScripts\\Testing::coverage",
  *   "pest:coverage:xml": "Masgeek\\ComposerScripts\\Testing::coverageXml",
  *   "pest:coverage-xml": "Masgeek\\ComposerScripts\\Testing::coverageXml",
  */
 class Testing {
-	/** Full test run — clears config cache (Laravel) then bails on first failure. */
+	/** Full test run — bails on first failure. */
 	public static function run(Event $event): void
 	{
-		static::clearConfig($event);
-		static::pestRun($event);
+		static::pestRun($event, '--bail');
 	}
 
 	/** Unit tests only. */
@@ -96,19 +92,6 @@ class Testing {
 		static::pestRun($event);
 	}
 
-	/**
-	 * Run the full test suite via artisan test --parallel (Laravel only).
-	 *
-	 * Gracefully skips when artisan is not found so this is safe in
-	 * non-Laravel projects. Extra args are forwarded to artisan test.
-	 *
-	 *   composer test:parallel -- --recreate-databases
-	 */
-	public static function parallel(Event $event): void
-	{
-		Artisan::run($event, 'test --parallel');
-	}
-
 	/** Run with an HTML/text coverage report. */
 	public static function coverage(Event $event): void
 	{
@@ -133,10 +116,4 @@ class Testing {
 		Runner::run($event, [trim("{$pest} {$flags}").Runner::args($event)]);
 	}
 
-	/** Clear the Laravel config cache before running tests (no-op on non-Laravel projects). */
-	private static function clearConfig(Event $event): void
-	{
-		// Artisan::run() gracefully skips when artisan is not present
-		Artisan::run($event, 'config:clear --ansi');
-	}
 }

@@ -5,7 +5,6 @@ namespace Masgeek\ComposerScripts\Tests;
 use Masgeek\ComposerScripts\CodeQuality;
 use Masgeek\ComposerScripts\Deps;
 use Masgeek\ComposerScripts\DevServer;
-use Masgeek\ComposerScripts\IdeHelper;
 use Masgeek\ComposerScripts\Testing;
 
 class ScriptCallbacksTest extends TestCase
@@ -102,8 +101,7 @@ class ScriptCallbacksTest extends TestCase
         Testing::coverage($event);
         Testing::coverageXml($event);
 
-        self::assertCount(1, $errors);
-        self::assertStringContainsString("Skipping 'config:clear --ansi'", $errors[0]);
+        self::assertSame([], $errors);
         self::assertSame([
             '--bail --filter=CheckoutTest',
             'tests/Unit --filter=CheckoutTest',
@@ -119,78 +117,7 @@ class ScriptCallbacksTest extends TestCase
         ], $this->readLogLines($log));
     }
 
-    public function testTestingParallelUsesArtisan(): void
-    {
-        $project = $this->createTempDir();
-        $vendorBin = $project . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'bin';
-        $log = $project . DIRECTORY_SEPARATOR . 'parallel.log';
-
-        $this->createLoggingBatch($vendorBin . DIRECTORY_SEPARATOR . $this->scriptName('artisan'), $log);
-
-        $event = $this->createEvent(
-            $project . DIRECTORY_SEPARATOR . 'vendor',
-            ['--recreate-databases'],
-            $this->createIoCollector(),
-        );
-
-        Testing::parallel($event);
-
-        self::assertSame(['test --parallel --recreate-databases'], $this->readLogLines($log));
-    }
-
-    public function testIdeHelperRunsFullWorkflowAndWarnsWhenPintIsMissing(): void
-    {
-        $project = $this->createTempDir();
-        $vendorBin = $project . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'bin';
-        $log = $project . DIRECTORY_SEPARATOR . 'ide-helper.log';
-        $writes = [];
-
-        $this->createLoggingBatch($vendorBin . DIRECTORY_SEPARATOR . $this->scriptName('artisan'), $log);
-
-        $event = $this->createEvent(
-            $project . DIRECTORY_SEPARATOR . 'vendor',
-            io: $this->createIoCollector($writes),
-        );
-
-        IdeHelper::generate($event);
-        IdeHelper::meta($event);
-        IdeHelper::models($event);
-        IdeHelper::all($event);
-        IdeHelper::modelGen($event);
-
-        self::assertSame([
-            'ide-helper:generate',
-            'ide-helper:meta',
-            'ide-helper:models --write',
-            'ide-helper:generate',
-            'ide-helper:meta',
-            'ide-helper:models --write',
-            'code:models',
-            'ide-helper:models --write',
-        ], $this->readLogLines($log));
-        self::assertNotEmpty($writes);
-        self::assertStringContainsString('Skipping pint format', implode("\n", $writes));
-    }
-
-    public function testIdeHelperModelGenFormatsDirtyFilesWhenPintExists(): void
-    {
-        $project = $this->createTempDir();
-        $vendorBin = $project . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'bin';
-        $log = $project . DIRECTORY_SEPARATOR . 'model-gen.log';
-
-        $this->createLoggingBatch($vendorBin . DIRECTORY_SEPARATOR . $this->scriptName('artisan'), $log);
-        $this->createLoggingBatch($vendorBin . DIRECTORY_SEPARATOR . 'pint.bat', $log);
-
-        IdeHelper::modelGen($this->createEvent($project . DIRECTORY_SEPARATOR . 'vendor', io: $this->createIoCollector()));
-
-        self::assertSame([
-            'code:models',
-            'ide-helper:models --write',
-            '--dirty',
-        ], $this->readLogLines($log));
-    }
-
-    public function testDevServerServeUsesArtisanWhenPresentAndFallbackPhpServerOtherwise(): void
+    public function testDevServerServeStartsPhpBuiltInServer(): void
     {
         $project = $this->createTempDir();
         $binDir = $project . DIRECTORY_SEPARATOR . 'bin';
@@ -201,50 +128,15 @@ class ScriptCallbacksTest extends TestCase
         putenv('DEV_PORT=9010');
         chdir($project);
 
-        $withArtisan = $this->createEvent(
+        $event = $this->createEvent(
             $project . DIRECTORY_SEPARATOR . 'vendor',
             ['--host=0.0.0.0'],
             $this->createIoCollector(),
         );
 
-        $this->writeFile($project . DIRECTORY_SEPARATOR . 'artisan', '<?php');
-        DevServer::serve($withArtisan);
+        DevServer::serve($event);
 
-        @unlink($project . DIRECTORY_SEPARATOR . 'artisan');
-
-        $withoutArtisan = $this->createEvent($project . DIRECTORY_SEPARATOR . 'vendor', io: $this->createIoCollector());
-        DevServer::serve($withoutArtisan);
-
-        self::assertSame([
-            'artisan serve --port=9010 --host=0.0.0.0',
-            '-S localhost:9010 -t public',
-        ], $this->readLogLines($log));
+        self::assertSame(['-S localhost:9010 -t public --host=0.0.0.0'], $this->readLogLines($log));
     }
 
-    public function testDevServerServeAllAndQueueListenBuildExpectedCommands(): void
-    {
-        $project = $this->createTempDir();
-        $binDir = $project . DIRECTORY_SEPARATOR . 'bin';
-        $vendorBin = $project . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'bin';
-        $log = $project . DIRECTORY_SEPARATOR . 'devserver.log';
-
-        $this->createLoggingBatch($binDir . DIRECTORY_SEPARATOR . $this->scriptName('npx'), $log);
-        $this->createLoggingBatch($vendorBin . DIRECTORY_SEPARATOR . $this->scriptName('artisan'), $log);
-        $this->prependPath($binDir);
-        putenv('DEV_PORT=8123');
-
-        DevServer::serveAll($this->createEvent($project . DIRECTORY_SEPARATOR . 'vendor', io: $this->createIoCollector()));
-        DevServer::queueListen($this->createEvent($project . DIRECTORY_SEPARATOR . 'vendor', io: $this->createIoCollector()));
-        DevServer::queueListen($this->createEvent(
-            $project . DIRECTORY_SEPARATOR . 'vendor',
-            ['--queue=high,default', '--sleep=3'],
-            $this->createIoCollector(),
-        ));
-
-        self::assertSame([
-            'concurrently "php artisan serve --port=8123" "php artisan queue:listen --tries=1" "npm run dev" --names=server,queue,vite',
-            'queue:listen --timeout=0 --queue=default',
-            'queue:listen --timeout=0 --queue=high,default --sleep=3',
-        ], $this->readLogLines($log));
-    }
 }
