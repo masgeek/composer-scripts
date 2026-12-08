@@ -224,6 +224,47 @@ class NamedArgsEdgeCasesTest extends TestCase
         $this->assertSame('callee class could not be determined', $result->skipped[0]['reason']);
     }
 
+    public function test_option_parsing_accepts_paths_format_and_rejects_bad_values(): void
+    {
+        $dir = $this->createTempDir();
+        mkdir($dir . '/src');
+        file_put_contents($dir . '/src/a.php', "<?php
+f(1, 2);
+");
+        file_put_contents($dir . '/r.json', json_encode(['files' => ['src/a.php' => ['messages' => [[
+            'message' => 'Call to f() passes 2 positional arguments.', 'line' => 2, 'identifier' => 'namedArguments.required',
+            'metadata' => ['params' => ['a', 'b'], 'start' => 6, 'end' => 12, 'nodeClass' => FuncCall::class, 'callee' => 'f()'],
+        ]]]]]));
+
+        $out = [];
+        $code = $this->command($out)->run(["--project={$dir}", "--json={$dir}/r.json", '--path=src', '--format=json', '--dry-run']);
+        $this->assertSame(0, $code);
+        $this->assertSame("<?php
+f(1, 2);
+", file_get_contents($dir . '/src/a.php'));
+
+        $out = [];
+        $this->assertSame(2, $this->command($out)->run(['-x']));
+    }
+
+    public function test_method_static_and_nullsafe_fallbacks_are_reported_as_unresolved(): void
+    {
+        $src = "<?php
+\$o->run(1, 2);
+Foo::make(1, 2);
+\$o?->go(1, 2);
+";
+
+        $result = (new Fixer())->fix($src, [
+            new Target('x.php', 2, 'Call to run() passes 2 positional arguments.', null, null, null, null, null, 'Foo::run()'),
+            new Target('x.php', 3, 'Call to make() passes 2 positional arguments.', null, null, null, null, null, 'Foo::make()'),
+            new Target('x.php', 4, 'Call to go() passes 2 positional arguments.', null, null, null, null, null, 'Foo::go()'),
+        ]);
+
+        $this->assertCount(3, $result->skipped);
+        $this->assertFalse($result->changed());
+    }
+
     // PhpstanReport -----------------------------------------------------------
 
     public function test_report_rejects_non_phpstan_input(): void

@@ -26,7 +26,7 @@ SH;
     {
         $dir = trim((string) shell_exec('git rev-parse --git-path hooks 2>&1'));
 
-        if ($dir === '' || !is_dir(dirname($dir))) {
+        if ($dir === '' || str_starts_with($dir, 'fatal:') || !is_dir(dirname($dir))) {
             throw new RuntimeException('Not inside a git repository.');
         }
 

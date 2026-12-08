@@ -101,4 +101,30 @@ class ExtraScriptsTest extends TestCase
         $this->expectException(RuntimeException::class);
         Hooks::install($event);
     }
+
+    public function test_hooks_install_outside_a_git_repository_fails(): void
+    {
+        $dir = $this->createTempDir();
+        chdir($dir);
+
+        $this->expectException(RuntimeException::class);
+        Hooks::install($this->createEvent($dir . DIRECTORY_SEPARATOR . 'vendor', [], $this->createIoCollector()));
+    }
+
+    public function test_sonar_runs_scanner_with_extra_args(): void
+    {
+        $log = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'sonar-' . bin2hex(random_bytes(6)) . '.log';
+        $dir = $this->createTempDir();
+        $this->createLoggingBatch($dir . DIRECTORY_SEPARATOR . $this->scriptName('sonar-scanner'), $log);
+        $this->prependPath($dir);
+
+        try {
+            CodeQuality::sonar($this->createEvent($dir . DIRECTORY_SEPARATOR . 'vendor', ['-Dsonar.branch.name=dev'], $this->createIoCollector()));
+            $lines = $this->readLogLines($log);
+        } finally {
+            @unlink($log);
+        }
+
+        $this->assertSame(['-Dsonar.branch.name=dev'], $lines);
+    }
 }
