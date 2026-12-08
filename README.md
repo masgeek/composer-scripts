@@ -564,7 +564,7 @@ Compose package callbacks with project-specific steps in any `scripts` array:
 
 ## Requirements
 
-- PHP **8.2+**
+- PHP **8.2 – 8.5** (CI matrix; PHPUnit 11 on 8.2, 12 on 8.3, 13 on 8.4+)
 - Composer **2.x**
 
 No framework dependency — works with Laravel, Symfony, or plain PHP projects.
