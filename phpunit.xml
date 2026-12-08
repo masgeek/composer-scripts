@@ -17,6 +17,11 @@
         <include>
             <directory>src</directory>
         </include>
+        <exclude>
+            <!-- Only load inside a PHPStan subprocess (see tests/PhpstanIntegrationTest.php), so line coverage cannot see them. -->
+            <file>src/NamedArgs/ErrorFormatter.php</file>
+            <file>src/NamedArgs/ParameterResolver.php</file>
+        </exclude>
     </source>
 
 </phpunit>

@@ -27,13 +27,29 @@
         "email": "dev@munywele.co.ke",
         "source": "https://github.com/masgeek/composer-scripts"
     },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "scripts": {
+        "test": "vendor/bin/phpunit --no-coverage",
+        "test:coverage": [
+            "@putenv XDEBUG_MODE=coverage",
+            "@php vendor/bin/phpunit --coverage-text --coverage-clover coverage/clover.xml"
+        ],
+        "coverage:badge": [
+            "@putenv XDEBUG_MODE=coverage",
+            "@php vendor/bin/phpunit --coverage-clover coverage/clover.xml"
+        ],
+        "fix:named-args": "Masgeek\\ComposerScripts\\NamedArgs::fix"
+    },
     "require": {
         "php": "^8.2",
         "composer/composer": "^2.0",
-        "composer-plugin-api": "^2.0"
+        "composer-plugin-api": "^2.0",
+        "nikic/php-parser": "^5.0"
     },
     "require-dev": {
-        "phpunit/phpunit": "13.2.4"
+        "phpstan/phpstan": "^2.1",
+        "phpunit/phpunit": "^11.5 || ^12.5 || ^13.4"
     },
     "autoload": {
         "psr-4": {
@@ -55,11 +71,5 @@
         "allow-plugins": {
             "masgeek/composer-scripts": true
         }
-    },
-    "minimum-stability": "stable",
-    "prefer-stable": true,
-    "scripts": {
-        "test": "vendor/bin/phpunit --no-coverage",
-        "test:coverage": "vendor/bin/phpunit --coverage-clover coverage/clover.xml"
     }
 }

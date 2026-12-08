@@ -18,7 +18,6 @@ class PluginTest extends TestCase
                 self::assertSame(['Masgeek\\ComposerScripts\\Testing::unit'], $scripts['test:unit']);
                 self::assertSame(['Masgeek\\ComposerScripts\\CodeQuality::pintFix'], $scripts['pint:fix']);
                 self::assertSame(['@composer run-script --list'], $scripts['scripts']);
-                self::assertSame(['Masgeek\\ComposerScripts\\IdeHelper::modelGen'], $scripts['model:gen']);
 
                 return true;
             }));
@@ -43,7 +42,6 @@ class PluginTest extends TestCase
             'test:ci' => ['Masgeek\\ComposerScripts\\Testing::ci'],
             'test:file' => ['Masgeek\\ComposerScripts\\Testing::file'],
             'pest:test' => ['Masgeek\\ComposerScripts\\Testing::file'],
-            'test:parallel' => ['Masgeek\\ComposerScripts\\Testing::parallel'],
             'pest:coverage' => ['Masgeek\\ComposerScripts\\Testing::coverage'],
             'pest:coverage:xml' => ['Masgeek\\ComposerScripts\\Testing::coverageXml'],
             'pest:coverage-xml' => ['Masgeek\\ComposerScripts\\Testing::coverageXml'],
@@ -51,22 +49,24 @@ class PluginTest extends TestCase
             'pint:fix:all' => ['Masgeek\\ComposerScripts\\CodeQuality::pintFixAll'],
             'pint:check' => ['Masgeek\\ComposerScripts\\CodeQuality::pintCheck'],
             'pint:repair' => ['Masgeek\\ComposerScripts\\CodeQuality::pintRepair'],
-            'lint:fix' => ['Masgeek\\ComposerScripts\\CodeQuality::pintFix'],
-            'lint:fix-all' => ['Masgeek\\ComposerScripts\\CodeQuality::pintFixAll'],
-            'lint:analyse' => ['Masgeek\\ComposerScripts\\CodeQuality::analyse'],
-            'lint:check' => ['Masgeek\\ComposerScripts\\CodeQuality::check'],
-            'lint:all' => ['Masgeek\\ComposerScripts\\CodeQuality::all'],
+            'phpstan:analyse' => ['Masgeek\\ComposerScripts\\CodeQuality::analyse'],
+            'phpstan:fix' => ['Masgeek\\ComposerScripts\\CodeQuality::analyseFix'],
+            'qa' => ['Masgeek\\ComposerScripts\\CodeQuality::all'],
             'sonar' => ['Masgeek\\ComposerScripts\\CodeQuality::sonar'],
-            'meta:helper' => ['Masgeek\\ComposerScripts\\IdeHelper::generate'],
-            'meta:ide' => ['Masgeek\\ComposerScripts\\IdeHelper::meta'],
-            'meta:models' => ['Masgeek\\ComposerScripts\\IdeHelper::models'],
-            'meta:all' => ['Masgeek\\ComposerScripts\\IdeHelper::all'],
             'dev' => ['Masgeek\\ComposerScripts\\DevServer::serve'],
-            'dev:all' => ['Masgeek\\ComposerScripts\\DevServer::serveAll'],
-            'queue:listen' => ['Masgeek\\ComposerScripts\\DevServer::queueListen'],
+            'phpstan:baseline' => ['Masgeek\\ComposerScripts\\CodeQuality::baseline'],
+            'phpstan:diff' => ['Masgeek\\ComposerScripts\\CodeQuality::diff'],
+            'rector:fix' => ['Masgeek\\ComposerScripts\\CodeQuality::rectorFix'],
+            'rector:check' => ['Masgeek\\ComposerScripts\\CodeQuality::rectorCheck'],
+            'php:compat' => ['Masgeek\\ComposerScripts\\CodeQuality::phpCompat'],
+            'ci' => ['@qa', '@test:ci', '@audit'],
+            'audit' => ['@composer outdated --direct', '@composer audit'],
+            'deps:why' => ['@composer why-not'],
+            'hooks:install' => ['Masgeek\\ComposerScripts\\Hooks::install'],
             'check-deps' => ['Masgeek\\ComposerScripts\\Deps::checkUnused'],
+            'fix:named-args' => ['Masgeek\\ComposerScripts\\NamedArgs::fix'],
+            'fix:all' => ['Masgeek\\ComposerScripts\\NamedArgs::all'],
             'scripts' => ['@composer run-script --list'],
-            'model:gen' => ['Masgeek\\ComposerScripts\\IdeHelper::modelGen'],
         ];
 
         $package = $this->createMock(RootPackageInterface::class);

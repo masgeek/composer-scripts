@@ -4,6 +4,7 @@ namespace Masgeek\ComposerScripts;
 
 use Composer\Script\Event;
 use Masgeek\ComposerScripts\Support\Runner;
+use RuntimeException;
 
 /**
  * Composer script callbacks for code quality tools (Pint + PHPStan + SonarQube).
@@ -11,7 +12,8 @@ use Masgeek\ComposerScripts\Support\Runner;
  * All commands accept extra arguments passed after `--`:
  *
  *   composer pint:fix -- app/Http             # fix only that directory
- *   composer lint:analyse -- --level=8        # pass extra PHPStan flags
+ *   composer phpstan:analyse -- --level=8        # pass extra PHPStan flags
+ *   composer phpstan:analyse -- --memory-limit=1G  # or set PHPSTAN_MEMORY_LIMIT=1G (default 256M)
  *   composer sonar -- -Dsonar.branch.name=dev # extra sonar-scanner flags
  *
  * Usage in composer.json:
@@ -20,11 +22,14 @@ use Masgeek\ComposerScripts\Support\Runner;
  *   "pint:fix:all": "Masgeek\\ComposerScripts\\CodeQuality::pintFixAll",
  *   "pint:check":   "Masgeek\\ComposerScripts\\CodeQuality::pintCheck",
  *   "pint:repair":  "Masgeek\\ComposerScripts\\CodeQuality::pintRepair",
- *   "lint:fix":     "Masgeek\\ComposerScripts\\CodeQuality::pintFix",
- *   "lint:fix-all": "Masgeek\\ComposerScripts\\CodeQuality::pintFixAll",
- *   "lint:analyse": "Masgeek\\ComposerScripts\\CodeQuality::analyse",
- *   "lint:check":   "Masgeek\\ComposerScripts\\CodeQuality::check",
- *   "lint:all":     "Masgeek\\ComposerScripts\\CodeQuality::all",
+ *   "phpstan:analyse": "Masgeek\\ComposerScripts\\CodeQuality::analyse",
+ *   "phpstan:fix": "Masgeek\\ComposerScripts\\CodeQuality::analyseFix",
+ *   "qa": "Masgeek\\ComposerScripts\\CodeQuality::all",
+ *   "phpstan:baseline": "Masgeek\\ComposerScripts\\CodeQuality::baseline",
+ *   "phpstan:diff": "Masgeek\\ComposerScripts\\CodeQuality::diff",
+ *   "rector:fix": "Masgeek\\ComposerScripts\\CodeQuality::rectorFix",
+ *   "rector:check": "Masgeek\\ComposerScripts\\CodeQuality::rectorCheck",
+ *   "php:compat": "Masgeek\\ComposerScripts\\CodeQuality::phpCompat",
  *   "sonar":        "Masgeek\\ComposerScripts\\CodeQuality::sonar",
  */
 class CodeQuality
@@ -61,7 +66,171 @@ class CodeQuality
     public static function analyse(Event $event): void
     {
         $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
-        Runner::run($event, ["{$phpstan} analyse --memory-limit=256M" . Runner::args($event)]);
+        Runner::run($event, ["{$phpstan} analyse" . static::memoryLimit($event) . Runner::args($event)]);
+    }
+
+    /** Run PHPStan with --fix to apply auto-fixable errors (experimental). Extra args are appended. */
+    public static function analyseFix(Event $event): void
+    {
+        $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
+        Runner::run($event, ["{$phpstan} analyse --fix" . static::memoryLimit($event) . Runner::args($event)]);
+    }
+
+    /**
+     * PHPStan memory limit flag: an explicit `--memory-limit` in the extra arguments wins,
+     * then the PHPSTAN_MEMORY_LIMIT environment variable, then 256M.
+     */
+    private static function memoryLimit(Event $event): string
+    {
+        foreach ($event->getArguments() as $arg) {
+            if (str_starts_with($arg, '--memory-limit')) {
+                return '';
+            }
+        }
+
+        $limit = getenv('PHPSTAN_MEMORY_LIMIT');
+
+        return ' --memory-limit=' . ($limit !== false && $limit !== '' ? $limit : '256M');
+    }
+
+    /** Write PHPStan's current errors to a baseline file. Extra args are appended. */
+    public static function baseline(Event $event): void
+    {
+        $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
+        Runner::run($event, ["{$phpstan} analyse --generate-baseline" . static::memoryLimit($event) . Runner::args($event)]);
+    }
+
+    /**
+     * Analyse only PHP files changed since a base ref (plus untracked files).
+     *
+     *   composer phpstan:diff                      # vs HEAD (uncommitted work)
+     *   composer phpstan:diff -- --base=origin/develop
+     *
+     * `--base=REF` is consumed here; remaining arguments go to PHPStan.
+     */
+    public static function diff(Event $event): void
+    {
+        $base = 'HEAD';
+        $rest = [];
+
+        foreach ($event->getArguments() as $arg) {
+            if (str_starts_with($arg, '--base=')) {
+                $base = substr($arg, 7);
+            } else {
+                $rest[] = $arg;
+            }
+        }
+
+        $files = static::changedPhpFiles($base);
+
+        if ($files === []) {
+            $event->getIO()->write('<info>No changed PHP files to analyse.</info>');
+
+            return;
+        }
+
+        $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
+        $paths = implode(' ', array_map('escapeshellarg', $files));
+        $extra = $rest ? ' ' . implode(' ', $rest) : '';
+
+        Runner::run($event, ["{$phpstan} analyse" . static::memoryLimit($event) . $extra . ' ' . $paths]);
+    }
+
+    /** Apply Rector changes. Extra args are appended. */
+    public static function rectorFix(Event $event): void
+    {
+        $rector = Runner::requireBin($event, 'rector', 'rector/rector');
+        Runner::run($event, ["{$rector} process" . Runner::args($event)]);
+    }
+
+    /** Show Rector changes without applying them (non-zero exit when changes are pending). */
+    public static function rectorCheck(Event $event): void
+    {
+        $rector = Runner::requireBin($event, 'rector', 'rector/rector');
+        Runner::run($event, ["{$rector} process --dry-run" . Runner::args($event)]);
+    }
+
+    /**
+     * Check code against a PHP version range with PHPCompatibility.
+     *
+     * The range comes from PHP_COMPAT_VERSION (default `8.2-`). Pass paths after `--`;
+     * with none, the whole project is scanned (vendor excluded).
+     *
+     *   composer php:compat
+     *   PHP_COMPAT_VERSION=8.2-8.4 composer php:compat -- src
+     */
+    public static function phpCompat(Event $event): void
+    {
+        $phpcs = Runner::requireBin($event, 'phpcs', 'squizlabs/php_codesniffer and phpcompatibility/php-compatibility');
+        $version = getenv('PHP_COMPAT_VERSION') ?: '8.2-';
+
+        // Options that take their value as a separate argument must not be mistaken for paths.
+        $valueOptions = [
+            '--runtime-set' => 2, '--standard' => 1, '--extensions' => 1, '--ignore' => 1, '--report' => 1,
+            '--report-file' => 1, '--sniffs' => 1, '--exclude' => 1, '--severity' => 1, '--error-severity' => 1,
+            '--warning-severity' => 1, '--basepath' => 1, '--parallel' => 1, '--encoding' => 1, '--tab-width' => 1, '-d' => 1,
+        ];
+        $hasPath = false;
+        $arguments = array_values($event->getArguments());
+        for ($i = 0, $n = count($arguments); $i < $n; $i++) {
+            $arg = $arguments[$i];
+            if (isset($valueOptions[$arg])) {
+                $i += $valueOptions[$arg];
+            } elseif (!str_starts_with($arg, '-')) {
+                $hasPath = true;
+            }
+        }
+
+        $cmd = "{$phpcs} -p --standard=PHPCompatibility --runtime-set testVersion " . escapeshellarg($version)
+            . ' --extensions=php --ignore=vendor,node_modules' . Runner::args($event) . ($hasPath ? '' : ' .');
+
+        Runner::run($event, [$cmd]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function changedPhpFiles(string $base): array
+    {
+        $files = [];
+
+        foreach ([
+            ['git', 'diff', '-z', '--name-only', '--diff-filter=ACMR', $base, '--', '*.php'],
+            ['git', 'ls-files', '-z', '--others', '--exclude-standard', '--', '*.php'],
+        ] as $command) {
+            foreach (explode("\0", self::git($command)) as $line) {
+                if ($line !== '' && str_ends_with($line, '.php') && is_file($line)) {
+                    $files[$line] = true;
+                }
+            }
+        }
+
+        return array_keys($files);
+    }
+
+    /**
+     * Run git without a shell and return stdout; a failing git (e.g. unknown --base ref) is an error, not "no changes".
+     *
+     * @param  list<string>  $command
+     */
+    private static function git(array $command): string
+    {
+        $process = proc_open($command, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+
+        if (!is_resource($process)) {
+            throw new RuntimeException('Cannot start git.');
+        }
+
+        $stdout = (string) stream_get_contents($pipes[1]);
+        $stderr = trim((string) stream_get_contents($pipes[2]));
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        if (proc_close($process) !== 0) {
+            throw new RuntimeException('git ' . $command[1] . ' failed: ' . ($stderr !== '' ? $stderr : 'unknown error'));
+        }
+
+        return $stdout;
     }
 
     /** Alias for analyse — consistent with 'check' naming. */
