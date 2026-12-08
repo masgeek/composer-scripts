@@ -123,23 +123,19 @@ class NamedArgsEdgeCasesTest extends TestCase
     public function test_a_rewrite_that_fails_lint_leaves_the_file_untouched(): void
     {
         $dir = $this->createTempDir();
-        $source = "<?php\n\$x = f(1, 2);\n";
-        file_put_contents($dir . '/a.php', $source);
-
-        // Names that are valid identifiers but make the rewrite invalid PHP cannot pass the
-        // Fixer's own re-parse, so simulate a lint failure with a file that already breaks `php -l`.
-        $broken = "<?php\n\$x = f(1, 2);\nclass { \n";
-        file_put_contents($dir . '/b.php', $broken);
-        $start = strpos($broken, 'f(');
+        // Parses fine (so the Fixer rewrites it) but `php -l` rejects the duplicate declaration.
+        $source = "<?php\nfunction dup() {}\nfunction dup() {}\n\$x = f(1, 2);\n";
+        file_put_contents($dir . '/b.php', $source);
+        $start = strpos($source, 'f(1');
         file_put_contents($dir . '/r.json', json_encode(['files' => [$dir . '/b.php' => ['messages' => [[
-            'message' => 'Call to f() passes 2 positional arguments.', 'line' => 2, 'identifier' => 'namedArguments.required',
+            'message' => 'Call to f() passes 2 positional arguments.', 'line' => 4, 'identifier' => 'namedArguments.required',
             'metadata' => ['params' => ['a', 'b'], 'start' => $start, 'end' => $start + 6, 'nodeClass' => FuncCall::class, 'callee' => 'f()'],
         ]]]]]));
 
         $out = [];
         $this->assertSame(1, $this->command($out)->run(["--project={$dir}", "--json={$dir}/r.json"]));
-        $this->assertSame($broken, file_get_contents($dir . '/b.php'));
-        $this->assertStringContainsString('does not parse', implode("\n", $out));
+        $this->assertSame($source, file_get_contents($dir . '/b.php'));
+        $this->assertStringContainsString('rewrite failed php -l', implode("\n", $out));
     }
 
     // Fixer -------------------------------------------------------------------
