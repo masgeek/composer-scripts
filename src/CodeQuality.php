@@ -23,6 +23,7 @@ use Masgeek\ComposerScripts\Support\Runner;
  *   "lint:fix":     "Masgeek\\ComposerScripts\\CodeQuality::pintFix",
  *   "lint:fix-all": "Masgeek\\ComposerScripts\\CodeQuality::pintFixAll",
  *   "lint:analyse": "Masgeek\\ComposerScripts\\CodeQuality::analyse",
+ *   "lint:analyse-fix": "Masgeek\\ComposerScripts\\CodeQuality::analyseFix",
  *   "lint:check":   "Masgeek\\ComposerScripts\\CodeQuality::check",
  *   "lint:all":     "Masgeek\\ComposerScripts\\CodeQuality::all",
  *   "sonar":        "Masgeek\\ComposerScripts\\CodeQuality::sonar",
@@ -62,6 +63,13 @@ class CodeQuality
     {
         $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
         Runner::run($event, ["{$phpstan} analyse --memory-limit=256M" . Runner::args($event)]);
+    }
+
+    /** Run PHPStan with --fix to apply auto-fixable errors (experimental). Extra args are appended. */
+    public static function analyseFix(Event $event): void
+    {
+        $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
+        Runner::run($event, ["{$phpstan} analyse --fix --memory-limit=256M" . Runner::args($event)]);
     }
 
     /** Alias for analyse — consistent with 'check' naming. */

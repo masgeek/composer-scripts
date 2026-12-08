@@ -23,6 +23,7 @@
         "lint:fix":          "Masgeek\\ComposerScripts\\CodeQuality::pintFix",
         "lint:fix-all":      "Masgeek\\ComposerScripts\\CodeQuality::pintFixAll",
         "lint:analyse":      "Masgeek\\ComposerScripts\\CodeQuality::analyse",
+        "lint:analyse-fix":  "Masgeek\\ComposerScripts\\CodeQuality::analyseFix",
         "lint:check":        "Masgeek\\ComposerScripts\\CodeQuality::check",
         "lint:all":          "Masgeek\\ComposerScripts\\CodeQuality::all",
         "sonar":             "Masgeek\\ComposerScripts\\CodeQuality::sonar",

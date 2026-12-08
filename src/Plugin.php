@@ -56,6 +56,7 @@ class Plugin implements PluginInterface
         'lint:fix-all'       => ['Masgeek\\ComposerScripts\\CodeQuality::pintFixAll'],
         // static analysis
         'lint:analyse'       => ['Masgeek\\ComposerScripts\\CodeQuality::analyse'],
+        'lint:analyse-fix'   => ['Masgeek\\ComposerScripts\\CodeQuality::analyseFix'],
         'lint:check'         => ['Masgeek\\ComposerScripts\\CodeQuality::check'],
         'lint:all'           => ['Masgeek\\ComposerScripts\\CodeQuality::all'],
         // sonar
