@@ -33,9 +33,12 @@
         "test": "vendor/bin/phpunit --no-coverage",
         "test:coverage": [
             "@putenv XDEBUG_MODE=coverage",
-            "@php vendor/bin/phpunit --coverage-text"
+            "@php vendor/bin/phpunit --coverage-text --coverage-clover coverage/clover.xml"
         ],
-        "coverage:badge": "@php vendor/bin/phpunit --coverage-clover coverage/clover.xml",
+        "coverage:badge": [
+            "@putenv XDEBUG_MODE=coverage",
+            "@php vendor/bin/phpunit --coverage-clover coverage/clover.xml"
+        ],
         "fix:named-args": "Masgeek\\ComposerScripts\\NamedArgs::fix"
     },
     "require": {
