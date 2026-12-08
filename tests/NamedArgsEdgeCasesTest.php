@@ -9,6 +9,7 @@ use Masgeek\ComposerScripts\NamedArgs\PhpstanReport;
 use Masgeek\ComposerScripts\NamedArgs\Target;
 use InvalidArgumentException;
 use PhpParser\Node\Expr\FuncCall;
+use PhpParser\Node\Expr\MethodCall;
 use RuntimeException;
 
 class NamedArgsEdgeCasesTest extends TestCase
@@ -268,6 +269,61 @@ Foo::make(1, 2);
         $this->expectException(InvalidArgumentException::class);
 
         PhpstanReport::parse('{"foo": 1}');
+    }
+
+    public function test_report_with_analysis_errors_is_rejected(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+        $this->expectExceptionMessage('Analysis failed');
+
+        PhpstanReport::parse('{"files":{},"errors":["Analysis failed"]}');
+    }
+
+    public function test_a_stale_report_pointing_at_a_different_callee_is_rejected(): void
+    {
+        $src = "<?php\n\$a->get(1, 2);\n";
+        $start = strpos($src, '$a->get');
+
+        $result = (new Fixer())->fix($src, [
+            new Target('x.php', 2, 'm', ['first', 'second'], null, $start, $start + 12, MethodCall::class, 'Foo::run()'),
+        ]);
+
+        $this->assertFalse($result->changed());
+        $this->assertStringContainsString('call not found at the reported position', $result->skipped[0]['reason']);
+    }
+
+    public function test_a_matching_callee_at_the_reported_position_is_still_fixed(): void
+    {
+        $src = "<?php\n\$a->run(1, 2);\n";
+        $start = strpos($src, '$a->run');
+
+        $result = (new Fixer())->fix($src, [
+            new Target('x.php', 2, 'm', ['first', 'second'], null, $start, $start + 12, MethodCall::class, 'Foo::run()'),
+        ]);
+
+        $this->assertSame("<?php\n\$a->run(first: 1, second: 2);\n", $result->source);
+    }
+
+    public function test_fallback_does_not_assume_the_global_function_when_it_could_be_shadowed(): void
+    {
+        $shadowed = "<?php\nnamespace App;\nfunction hash(\$x, \$y) {}\nhash(1, 2);\n";
+        $result = (new Fixer())->fix($shadowed, [
+            new Target('x.php', 4, 'Call to hash() passes 2 positional arguments.', null, null, null, null, null, 'hash()'),
+        ]);
+        $this->assertFalse($result->changed());
+        $this->assertStringContainsString('cannot prove', $result->skipped[0]['reason']);
+
+        $imported = "<?php\nuse function Lib\\hash;\nhash(1, 2);\n";
+        $result = (new Fixer())->fix($imported, [
+            new Target('x.php', 3, 'Call to hash() passes 2 positional arguments.', null, null, null, null, null, 'hash()'),
+        ]);
+        $this->assertFalse($result->changed());
+
+        $qualified = "<?php\nnamespace App;\n\\hash('sha256', 'x');\n";
+        $result = (new Fixer())->fix($qualified, [
+            new Target('x.php', 3, 'Call to hash() passes 2 positional arguments.', null, null, null, null, null, 'hash()'),
+        ]);
+        $this->assertSame("<?php\nnamespace App;\n\\hash(algo: 'sha256', data: 'x');\n", $result->source);
     }
 
     // NamedArgs::all ----------------------------------------------------------

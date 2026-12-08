@@ -19,8 +19,9 @@ class NamedArgsFixerTest extends TestCase
      *
      * @param  list<string>|null  $params
      */
-    private function target(string $source, string $snippet, string $nodeClass, ?array $params, ?string $reason = null, int $occurrence = 0): Target
+    private function target(string $source, string $snippet, string $nodeClass, ?array $params, ?string $reason = null, int $occurrence = 0, ?string $callee = null): Target
     {
+        $callee ??= preg_match('/([A-Za-z_][A-Za-z0-9_]*)\s*\(/', $snippet, $m) === 1 ? $m[1] . '()' : 'x()';
         $offset = -1;
         for ($i = 0; $i <= $occurrence; $i++) {
             $offset = strpos($source, $snippet, $offset + 1);
@@ -36,7 +37,7 @@ class NamedArgsFixerTest extends TestCase
             start: $offset,
             end: $offset + strlen($snippet) - 1,
             nodeClass: $nodeClass,
-            callee: 'x()',
+            callee: $callee,
         );
     }
 
@@ -117,7 +118,7 @@ PHP;
         $src = "<?php\n\$a->first(1, 2)->second(3, 4);\n";
 
         $result = (new Fixer())->fix($src, [
-            $this->target($src, "\$a->first(1, 2)->second(3, 4)", MethodCall::class, ['c', 'd']),
+            $this->target($src, "\$a->first(1, 2)->second(3, 4)", MethodCall::class, ['c', 'd'], null, 0, 'second()'),
         ]);
 
         $this->assertSame("<?php\n\$a->first(1, 2)->second(c: 3, d: 4);\n", $result->source);

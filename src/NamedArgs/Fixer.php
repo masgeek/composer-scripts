@@ -25,6 +25,9 @@ use ReflectionFunction;
  */
 final class Fixer
 {
+    /** @var array{namespaced: bool, functions: array<string, true>, imports: array<string, true>} */
+    private array $scope = ['namespaced' => false, 'functions' => [], 'imports' => []];
+
     /**
      * @param  list<Target>  $targets
      */
@@ -39,6 +42,7 @@ final class Fixer
         }
 
         $calls = $this->collectCalls($ast);
+        $this->scope = $this->scopeOf($ast);
 
         /** @var array<int, string> $insertions offset => text */
         $insertions = [];
@@ -138,7 +142,8 @@ final class Fixer
             foreach ($calls as $call) {
                 if ($call->getStartFilePos() === $target->start
                     && $call->getEndFilePos() === $target->end
-                    && ($target->nodeClass === null || $this->family($call::class) === $this->family($target->nodeClass))) {
+                    && ($target->nodeClass === null || $this->family($call::class) === $this->family($target->nodeClass))
+                    && $this->sameCallee($call, $target->callee)) {
                     return $call;
                 }
             }
@@ -202,7 +207,10 @@ final class Fixer
             }
 
             if ($target->start === null && $call instanceof FuncCall && $call->name instanceof Name) {
-                $params = $this->internalFunctionParams($call->name->toString(), $why);
+                $params = $this->isProvablyGlobal($call->name)
+                    ? $this->internalFunctionParams($call->name->toString(), $why)
+                    : null;
+                $why ??= 'cannot prove the call targets the global function (namespace, import or local definition)';
             } else {
                 $why = 'no parameter metadata available (is the PHPStan rule emitting metadata?)';
             }
@@ -239,6 +247,91 @@ final class Fixer
         }
 
         return $edits;
+    }
+
+    /**
+     * The reported callee ('hash()', 'Foo::run()') must name the same function/method as the node at the offsets,
+     * otherwise the report is stale and the call at those offsets is a different one.
+     */
+    private function sameCallee(Node $call, ?string $callee): bool
+    {
+        if ($callee === null || $callee === '') {
+            return true;
+        }
+
+        $expected = strtolower(preg_replace('/\(\)$/', '', substr(strrchr('\\' . str_replace(['::', '->'], '\\', $callee), '\\'), 1)) ?? '');
+
+        $actual = match (true) {
+            $call instanceof FuncCall => $call->name instanceof Name ? $call->name->getLast() : null,
+            $call instanceof MethodCall, $call instanceof NullsafeMethodCall, $call instanceof StaticCall => $call->name instanceof Identifier ? $call->name->name : null,
+            default => null,
+        };
+
+        return $actual === null || $expected === '' || strtolower($actual) === $expected;
+    }
+
+    /**
+     * @param  array<Node>  $ast
+     * @return array{namespaced: bool, functions: array<string, true>, imports: array<string, true>}
+     */
+    private function scopeOf(array $ast): array
+    {
+        $visitor = new class extends NodeVisitorAbstract
+        {
+            public bool $namespaced = false;
+
+            /** @var array<string, true> */
+            public array $functions = [];
+
+            /** @var array<string, true> */
+            public array $imports = [];
+
+            public function enterNode(Node $node)
+            {
+                if ($node instanceof Node\Stmt\Namespace_ && $node->name !== null) {
+                    $this->namespaced = true;
+                } elseif ($node instanceof Node\Stmt\Function_) {
+                    $this->functions[strtolower($node->name->name)] = true;
+                } elseif ($node instanceof Node\Stmt\Use_ && $node->type === Node\Stmt\Use_::TYPE_FUNCTION) {
+                    foreach ($node->uses as $use) {
+                        $this->imports[strtolower($use->getAlias()->name)] = true;
+                    }
+                } elseif ($node instanceof Node\Stmt\GroupUse) {
+                    foreach ($node->uses as $use) {
+                        if ($node->type === Node\Stmt\Use_::TYPE_FUNCTION || $use->type === Node\Stmt\Use_::TYPE_FUNCTION) {
+                            $this->imports[strtolower($use->getAlias()->name)] = true;
+                        }
+                    }
+                }
+
+                return null;
+            }
+        };
+
+        (new NodeTraverser($visitor))->traverse($ast);
+
+        return ['namespaced' => $visitor->namespaced, 'functions' => $visitor->functions, 'imports' => $visitor->imports];
+    }
+
+    /**
+     * Without PHPStan metadata we may only treat a call as the global built-in when nothing in the file
+     * could shadow it: it is fully qualified, or the file is not namespaced and defines/imports no such function.
+     */
+    private function isProvablyGlobal(Name $name): bool
+    {
+        if ($name->isFullyQualified()) {
+            return true;
+        }
+
+        $key = strtolower($name->toString());
+
+        if (!$name->isUnqualified()) {
+            return false;
+        }
+
+        return !$this->scope['namespaced']
+            && !isset($this->scope['functions'][$key])
+            && !isset($this->scope['imports'][$key]);
     }
 
     /**

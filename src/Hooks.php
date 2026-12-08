@@ -41,8 +41,13 @@ SH;
             throw new RuntimeException("{$path} already exists and was not created by this package; use -- --force to replace it.");
         }
 
-        file_put_contents($path, self::SCRIPT . "\n");
-        @chmod($path, 0755);
+        if (@file_put_contents($path, self::SCRIPT . "\n") === false) {
+            throw new RuntimeException("Cannot write the pre-commit hook: {$path}. Check the file and directory permissions.");
+        }
+
+        if (!@chmod($path, 0755)) {
+            throw new RuntimeException("Wrote {$path} but could not make it executable, so git will not run it. Run: chmod +x {$path}");
+        }
 
         $event->getIO()->write("<info>Installed pre-commit hook: {$path}</info>");
     }
