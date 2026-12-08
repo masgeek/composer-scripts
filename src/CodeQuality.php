@@ -12,6 +12,7 @@ use Masgeek\ComposerScripts\Support\Runner;
  *
  *   composer pint:fix -- app/Http             # fix only that directory
  *   composer lint:analyse -- --level=8        # pass extra PHPStan flags
+ *   composer lint:analyse -- --memory-limit=1G  # or set PHPSTAN_MEMORY_LIMIT=1G (default 256M)
  *   composer sonar -- -Dsonar.branch.name=dev # extra sonar-scanner flags
  *
  * Usage in composer.json:
@@ -62,14 +63,31 @@ class CodeQuality
     public static function analyse(Event $event): void
     {
         $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
-        Runner::run($event, ["{$phpstan} analyse --memory-limit=256M" . Runner::args($event)]);
+        Runner::run($event, ["{$phpstan} analyse" . static::memoryLimit($event) . Runner::args($event)]);
     }
 
     /** Run PHPStan with --fix to apply auto-fixable errors (experimental). Extra args are appended. */
     public static function analyseFix(Event $event): void
     {
         $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
-        Runner::run($event, ["{$phpstan} analyse --fix --memory-limit=256M" . Runner::args($event)]);
+        Runner::run($event, ["{$phpstan} analyse --fix" . static::memoryLimit($event) . Runner::args($event)]);
+    }
+
+    /**
+     * PHPStan memory limit flag: an explicit `--memory-limit` in the extra arguments wins,
+     * then the PHPSTAN_MEMORY_LIMIT environment variable, then 256M.
+     */
+    private static function memoryLimit(Event $event): string
+    {
+        foreach ($event->getArguments() as $arg) {
+            if (str_starts_with($arg, '--memory-limit')) {
+                return '';
+            }
+        }
+
+        $limit = getenv('PHPSTAN_MEMORY_LIMIT');
+
+        return ' --memory-limit=' . ($limit !== false && $limit !== '' ? $limit : '256M');
     }
 
     /** Alias for analyse — consistent with 'check' naming. */

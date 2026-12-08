@@ -254,6 +254,27 @@ PHP;
         $this->assertSame(['analyse --fix --memory-limit=256M app/Http'], $this->readLogLines($log));
     }
 
+    public function test_analyse_memory_limit_is_configurable(): void
+    {
+        $project = $this->createTempDir();
+        $vendorBin = $project . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'bin';
+        $log = $project . DIRECTORY_SEPARATOR . 'phpstan.log';
+        $this->createLoggingBatch($vendorBin . DIRECTORY_SEPARATOR . $this->scriptName('phpstan'), $log);
+        $vendor = $project . DIRECTORY_SEPARATOR . 'vendor';
+
+        $previous = getenv('PHPSTAN_MEMORY_LIMIT');
+
+        try {
+            putenv('PHPSTAN_MEMORY_LIMIT=2G');
+            CodeQuality::analyse($this->createEvent($vendor, [], $this->createIoCollector()));
+            CodeQuality::analyse($this->createEvent($vendor, ['--memory-limit=512M'], $this->createIoCollector()));
+        } finally {
+            $previous === false ? putenv('PHPSTAN_MEMORY_LIMIT') : putenv("PHPSTAN_MEMORY_LIMIT={$previous}");
+        }
+
+        $this->assertSame(['analyse --memory-limit=2G', 'analyse --memory-limit=512M'], $this->readLogLines($log));
+    }
+
     public function test_command_exits_non_zero_when_calls_are_skipped(): void
     {
         $dir = $this->createTempDir();

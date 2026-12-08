@@ -22,7 +22,7 @@ Options:
   --json=FILE|-      Read PHPStan JSON output (with metadata) from a file or stdin instead of running PHPStan
   --phpstan=BIN      PHPStan binary (default: vendor/bin/phpstan inside the project)
   --config=FILE      PHPStan configuration file, passed as -c
-  --memory-limit=N   PHPStan memory limit (default: 1G)
+  --memory-limit=N   PHPStan memory limit (default: $PHPSTAN_MEMORY_LIMIT or 1G)
   --format=NAME      PHPStan error formatter that emits metadata (default: namedArgs)
   --path=PATH        Only fix files under this path (repeatable; also accepted after `--`)
   --dry-run          Report what would change without writing files
@@ -159,7 +159,7 @@ TXT;
             'json' => null,
             'phpstan' => null,
             'config' => null,
-            'memory' => '1G',
+            'memory' => getenv('PHPSTAN_MEMORY_LIMIT') ?: '1G',
             'format' => 'namedArgs',
             'paths' => [],
             'dryRun' => false,
