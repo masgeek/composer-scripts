@@ -27,6 +27,8 @@
         "lint:all":          "Masgeek\\ComposerScripts\\CodeQuality::all",
         "sonar":             "Masgeek\\ComposerScripts\\CodeQuality::sonar",
 
+        "fix:named-args":    "Masgeek\\ComposerScripts\\NamedArgs::fix",
+
         "meta:helper":       "Masgeek\\ComposerScripts\\IdeHelper::generate",
         "meta:ide":          "Masgeek\\ComposerScripts\\IdeHelper::meta",
         "meta:models":       "Masgeek\\ComposerScripts\\IdeHelper::models",

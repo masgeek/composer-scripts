@@ -75,6 +75,9 @@ class Plugin implements PluginInterface
         // ---- Dependencies ---------------------------------------------------
         'check-deps'         => ['Masgeek\\ComposerScripts\\Deps::checkUnused'],
 
+        // ---- Refactoring ----------------------------------------------------
+        'fix:named-args'     => ['Masgeek\\ComposerScripts\\NamedArgs::fix'],
+
         // ---- Meta -----------------------------------------------------------
         // Shorthand for `composer run-script --list`
         'scripts'            => ['@composer run-script --list'],

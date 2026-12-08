@@ -570,3 +570,7 @@ Compose package callbacks with project-specific steps in any `scripts` array:
 No framework dependency — works with Laravel, Symfony, or plain PHP projects.
 Each script only requires its own tool (`pest`, `pint`, `phpstan`, `sonar-scanner`, etc.)
 and only when that specific script is run.
+
+## Named-arguments fixer
+
+PHPStan-driven rewrite of positional to named arguments: `composer fix:named-args -- --dry-run`. See [docs/named-args-fixer.md](docs/named-args-fixer.md).
