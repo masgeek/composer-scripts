@@ -111,17 +111,19 @@ class CodeQuality
     public static function diff(Event $event): void
     {
         $base = 'HEAD';
+        $explicitBase = false;
         $rest = [];
 
         foreach ($event->getArguments() as $arg) {
             if (str_starts_with($arg, '--base=')) {
                 $base = substr($arg, 7);
+                $explicitBase = true;
             } else {
                 $rest[] = $arg;
             }
         }
 
-        $files = static::changedPhpFiles($base);
+        $files = static::changedPhpFiles($base, $explicitBase);
 
         if ($files === []) {
             $event->getIO()->write('<info>No changed PHP files to analyse.</info>');
@@ -190,12 +192,18 @@ class CodeQuality
     /**
      * @return list<string>
      */
-    private static function changedPhpFiles(string $base): array
+    private static function changedPhpFiles(string $base, bool $explicitBase = true): array
     {
         $files = [];
 
+        // In a repository without commits the default HEAD does not exist yet: compare against the
+        // staged files instead. An explicitly requested base that does not exist is still an error.
+        $diff = !$explicitBase && !self::gitSucceeds(['git', 'rev-parse', '--verify', '--quiet', $base . '^{commit}'])
+            ? ['git', 'diff', '-z', '--cached', '--name-only', '--diff-filter=ACMR', '--', '*.php']
+            : ['git', 'diff', '-z', '--name-only', '--diff-filter=ACMR', $base, '--', '*.php'];
+
         foreach ([
-            ['git', 'diff', '-z', '--name-only', '--diff-filter=ACMR', $base, '--', '*.php'],
+            $diff,
             ['git', 'ls-files', '-z', '--others', '--exclude-standard', '--', '*.php'],
         ] as $command) {
             foreach (explode("\0", self::git($command)) as $line) {
@@ -206,6 +214,20 @@ class CodeQuality
         }
 
         return array_keys($files);
+    }
+
+    /**
+     * @param  list<string>  $command
+     */
+    private static function gitSucceeds(array $command): bool
+    {
+        try {
+            self::git($command);
+
+            return true;
+        } catch (RuntimeException) {
+            return false;
+        }
     }
 
     /**
