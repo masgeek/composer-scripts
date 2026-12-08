@@ -38,8 +38,6 @@ class Plugin implements PluginInterface
         // bare pest — for IDE file-level runners; also aliased as pest:test
         'test:file'          => ['Masgeek\\ComposerScripts\\Testing::file'],
         'pest:test'          => ['Masgeek\\ComposerScripts\\Testing::file'],
-        // artisan test --parallel (graceful on non-Laravel)
-        'test:parallel'      => ['Masgeek\\ComposerScripts\\Testing::parallel'],
         // coverage
         'pest:coverage'      => ['Masgeek\\ComposerScripts\\Testing::coverage'],
         'pest:coverage:xml'  => ['Masgeek\\ComposerScripts\\Testing::coverageXml'],
@@ -56,21 +54,24 @@ class Plugin implements PluginInterface
         'phpstan:analyse'   => ['Masgeek\\ComposerScripts\\CodeQuality::analyse'],
         'phpstan:fix'       => ['Masgeek\\ComposerScripts\\CodeQuality::analyseFix'],
         'qa'                => ['Masgeek\\ComposerScripts\\CodeQuality::all'],
+        'phpstan:baseline'   => ['Masgeek\\ComposerScripts\\CodeQuality::baseline'],
+        'phpstan:diff'       => ['Masgeek\\ComposerScripts\\CodeQuality::diff'],
+        'rector:fix'         => ['Masgeek\\ComposerScripts\\CodeQuality::rectorFix'],
+        'rector:check'       => ['Masgeek\\ComposerScripts\\CodeQuality::rectorCheck'],
+        'php:compat'         => ['Masgeek\\ComposerScripts\\CodeQuality::phpCompat'],
+        // full gate: style + static analysis, tests, dependency audit
+        'ci'                 => ['@qa', '@test:ci', '@audit'],
         // sonar
         'sonar'              => ['Masgeek\\ComposerScripts\\CodeQuality::sonar'],
 
-        // ---- IDE helpers ----------------------------------------------------
-        'meta:helper'        => ['Masgeek\\ComposerScripts\\IdeHelper::generate'],
-        'meta:ide'           => ['Masgeek\\ComposerScripts\\IdeHelper::meta'],
-        'meta:models'        => ['Masgeek\\ComposerScripts\\IdeHelper::models'],
-        'meta:all'           => ['Masgeek\\ComposerScripts\\IdeHelper::all'],
-
         // ---- Dev server -----------------------------------------------------
         'dev'                => ['Masgeek\\ComposerScripts\\DevServer::serve'],
-        'dev:all'            => ['Masgeek\\ComposerScripts\\DevServer::serveAll'],
-        'queue:listen'       => ['Masgeek\\ComposerScripts\\DevServer::queueListen'],
 
         // ---- Dependencies ---------------------------------------------------
+        // outdated direct deps first so extra args reach `composer audit`
+        'audit'              => ['@composer outdated --direct', '@composer audit'],
+        'deps:why'           => ['@composer why-not'],
+        'hooks:install'      => ['Masgeek\\ComposerScripts\\Hooks::install'],
         'check-deps'         => ['Masgeek\\ComposerScripts\\Deps::checkUnused'],
 
         // ---- Refactoring ----------------------------------------------------
@@ -82,8 +83,6 @@ class Plugin implements PluginInterface
         // Shorthand for `composer run-script --list`
         'scripts'            => ['@composer run-script --list'],
 
-        // ---- Laravel chained workflows --------------------------------------
-        'model:gen'          => ['Masgeek\\ComposerScripts\\IdeHelper::modelGen'],
     ];
 
     public function activate(Composer $composer, IOInterface $io): void

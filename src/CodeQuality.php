@@ -24,6 +24,11 @@ use Masgeek\ComposerScripts\Support\Runner;
  *   "phpstan:analyse": "Masgeek\\ComposerScripts\\CodeQuality::analyse",
  *   "phpstan:fix": "Masgeek\\ComposerScripts\\CodeQuality::analyseFix",
  *   "qa": "Masgeek\\ComposerScripts\\CodeQuality::all",
+ *   "phpstan:baseline": "Masgeek\\ComposerScripts\\CodeQuality::baseline",
+ *   "phpstan:diff": "Masgeek\\ComposerScripts\\CodeQuality::diff",
+ *   "rector:fix": "Masgeek\\ComposerScripts\\CodeQuality::rectorFix",
+ *   "rector:check": "Masgeek\\ComposerScripts\\CodeQuality::rectorCheck",
+ *   "php:compat": "Masgeek\\ComposerScripts\\CodeQuality::phpCompat",
  *   "sonar":        "Masgeek\\ComposerScripts\\CodeQuality::sonar",
  */
 class CodeQuality
@@ -85,6 +90,114 @@ class CodeQuality
         $limit = getenv('PHPSTAN_MEMORY_LIMIT');
 
         return ' --memory-limit=' . ($limit !== false && $limit !== '' ? $limit : '256M');
+    }
+
+    /** Write PHPStan's current errors to a baseline file. Extra args are appended. */
+    public static function baseline(Event $event): void
+    {
+        $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
+        Runner::run($event, ["{$phpstan} analyse --generate-baseline" . static::memoryLimit($event) . Runner::args($event)]);
+    }
+
+    /**
+     * Analyse only PHP files changed since a base ref (plus untracked files).
+     *
+     *   composer phpstan:diff                      # vs HEAD (uncommitted work)
+     *   composer phpstan:diff -- --base=origin/develop
+     *
+     * `--base=REF` is consumed here; remaining arguments go to PHPStan.
+     */
+    public static function diff(Event $event): void
+    {
+        $base = 'HEAD';
+        $rest = [];
+
+        foreach ($event->getArguments() as $arg) {
+            if (str_starts_with($arg, '--base=')) {
+                $base = substr($arg, 7);
+            } else {
+                $rest[] = $arg;
+            }
+        }
+
+        $files = static::changedPhpFiles($base);
+
+        if ($files === []) {
+            $event->getIO()->write('<info>No changed PHP files to analyse.</info>');
+
+            return;
+        }
+
+        $phpstan = Runner::requireBin($event, 'phpstan', 'phpstan/phpstan');
+        $paths = implode(' ', array_map('escapeshellarg', $files));
+        $extra = $rest ? ' ' . implode(' ', $rest) : '';
+
+        Runner::run($event, ["{$phpstan} analyse" . static::memoryLimit($event) . $extra . ' ' . $paths]);
+    }
+
+    /** Apply Rector changes. Extra args are appended. */
+    public static function rectorFix(Event $event): void
+    {
+        $rector = Runner::requireBin($event, 'rector', 'rector/rector');
+        Runner::run($event, ["{$rector} process" . Runner::args($event)]);
+    }
+
+    /** Show Rector changes without applying them (non-zero exit when changes are pending). */
+    public static function rectorCheck(Event $event): void
+    {
+        $rector = Runner::requireBin($event, 'rector', 'rector/rector');
+        Runner::run($event, ["{$rector} process --dry-run" . Runner::args($event)]);
+    }
+
+    /**
+     * Check code against a PHP version range with PHPCompatibility.
+     *
+     * The range comes from PHP_COMPAT_VERSION (default `8.2-`). Pass paths after `--`;
+     * with none, the whole project is scanned (vendor excluded).
+     *
+     *   composer php:compat
+     *   PHP_COMPAT_VERSION=8.2-8.4 composer php:compat -- src
+     */
+    public static function phpCompat(Event $event): void
+    {
+        $phpcs = Runner::requireBin($event, 'phpcs', 'squizlabs/php_codesniffer and phpcompatibility/php-compatibility');
+        $version = getenv('PHP_COMPAT_VERSION') ?: '8.2-';
+
+        $hasPath = false;
+        foreach ($event->getArguments() as $arg) {
+            if (!str_starts_with($arg, '-')) {
+                $hasPath = true;
+            }
+        }
+
+        $cmd = "{$phpcs} -p --standard=PHPCompatibility --runtime-set testVersion " . escapeshellarg($version)
+            . ' --extensions=php --ignore=vendor,node_modules' . Runner::args($event) . ($hasPath ? '' : ' .');
+
+        Runner::run($event, [$cmd]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function changedPhpFiles(string $base): array
+    {
+        $files = [];
+
+        foreach ([
+            'git diff --name-only --diff-filter=ACMR ' . escapeshellarg($base) . ' -- "*.php"',
+            'git ls-files --others --exclude-standard -- "*.php"',
+        ] as $command) {
+            $output = shell_exec($command . ' 2>&1');
+
+            foreach (preg_split('/\R/', (string) $output) ?: [] as $line) {
+                $line = trim($line);
+                if ($line !== '' && str_ends_with($line, '.php') && is_file($line)) {
+                    $files[$line] = true;
+                }
+            }
+        }
+
+        return array_keys($files);
     }
 
     /** Alias for analyse — consistent with 'check' naming. */
