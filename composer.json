@@ -27,6 +27,12 @@
         "email": "dev@munywele.co.ke",
         "source": "https://github.com/masgeek/composer-scripts"
     },
+    "minimum-stability": "stable",
+    "prefer-stable": true,
+    "scripts": {
+        "test": "vendor/bin/phpunit --no-coverage",
+        "test:coverage": "vendor/bin/phpunit --coverage-clover coverage/clover.xml"
+    },
     "require": {
         "php": "^8.2",
         "composer/composer": "^2.0",
@@ -55,11 +61,5 @@
         "allow-plugins": {
             "masgeek/composer-scripts": true
         }
-    },
-    "minimum-stability": "stable",
-    "prefer-stable": true,
-    "scripts": {
-        "test": "vendor/bin/phpunit --no-coverage",
-        "test:coverage": "vendor/bin/phpunit --coverage-clover coverage/clover.xml"
     }
 }
