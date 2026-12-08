@@ -54,6 +54,7 @@ class PluginTest extends TestCase
             'lint:fix' => ['Masgeek\\ComposerScripts\\CodeQuality::pintFix'],
             'lint:fix-all' => ['Masgeek\\ComposerScripts\\CodeQuality::pintFixAll'],
             'lint:analyse' => ['Masgeek\\ComposerScripts\\CodeQuality::analyse'],
+            'lint:analyse-fix' => ['Masgeek\\ComposerScripts\\CodeQuality::analyseFix'],
             'lint:check' => ['Masgeek\\ComposerScripts\\CodeQuality::check'],
             'lint:all' => ['Masgeek\\ComposerScripts\\CodeQuality::all'],
             'sonar' => ['Masgeek\\ComposerScripts\\CodeQuality::sonar'],
@@ -65,6 +66,8 @@ class PluginTest extends TestCase
             'dev:all' => ['Masgeek\\ComposerScripts\\DevServer::serveAll'],
             'queue:listen' => ['Masgeek\\ComposerScripts\\DevServer::queueListen'],
             'check-deps' => ['Masgeek\\ComposerScripts\\Deps::checkUnused'],
+            'fix:named-args' => ['Masgeek\\ComposerScripts\\NamedArgs::fix'],
+            'fix:all' => ['Masgeek\\ComposerScripts\\NamedArgs::all'],
             'scripts' => ['@composer run-script --list'],
             'model:gen' => ['Masgeek\\ComposerScripts\\IdeHelper::modelGen'],
         ];

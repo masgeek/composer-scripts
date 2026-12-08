@@ -79,6 +79,8 @@ class Plugin implements PluginInterface
         // ---- Refactoring ----------------------------------------------------
         'fix:named-args'     => ['Masgeek\\ComposerScripts\\NamedArgs::fix'],
 
+        'fix:all'            => ['Masgeek\\ComposerScripts\\NamedArgs::all'],
+
         // ---- Meta -----------------------------------------------------------
         // Shorthand for `composer run-script --list`
         'scripts'            => ['@composer run-script --list'],

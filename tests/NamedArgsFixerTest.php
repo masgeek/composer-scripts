@@ -2,6 +2,7 @@
 
 namespace Masgeek\ComposerScripts\Tests;
 
+use Masgeek\ComposerScripts\CodeQuality;
 use Masgeek\ComposerScripts\NamedArgs\Command;
 use Masgeek\ComposerScripts\NamedArgs\Fixer;
 use Masgeek\ComposerScripts\NamedArgs\PhpstanReport;
@@ -237,6 +238,20 @@ PHP;
         $this->assertSame(0, $cmd->run(["--project={$dir}", "--json={$dir}/report.json", '--path=app']));
         $this->assertSame("<?php\r\n\$h = hash(algo: 'sha256', data: \$d);\r\n", file_get_contents($dir . '/app/a.php'));
         $this->assertSame($a, file_get_contents($dir . '/other/b.php'));
+    }
+
+    public function test_analyse_fix_passes_fix_flag_and_extra_arguments(): void
+    {
+        $project = $this->createTempDir();
+        $vendorBin = $project . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'bin';
+        $log = $project . DIRECTORY_SEPARATOR . 'phpstan.log';
+        $this->createLoggingBatch($vendorBin . DIRECTORY_SEPARATOR . $this->scriptName('phpstan'), $log);
+
+        $event = $this->createEvent($project . DIRECTORY_SEPARATOR . 'vendor', ['app/Http'], $this->createIoCollector());
+
+        CodeQuality::analyseFix($event);
+
+        $this->assertSame(['analyse --fix --memory-limit=256M app/Http'], $this->readLogLines($log));
     }
 
     public function test_command_exits_non_zero_when_calls_are_skipped(): void

@@ -29,6 +29,7 @@
         "sonar":             "Masgeek\\ComposerScripts\\CodeQuality::sonar",
 
         "fix:named-args":    "Masgeek\\ComposerScripts\\NamedArgs::fix",
+        "fix:all":           "Masgeek\\ComposerScripts\\NamedArgs::all",
 
         "meta:helper":       "Masgeek\\ComposerScripts\\IdeHelper::generate",
         "meta:ide":          "Masgeek\\ComposerScripts\\IdeHelper::meta",
