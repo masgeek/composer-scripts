@@ -250,8 +250,8 @@ final class Fixer
     }
 
     /**
-     * The reported callee ('hash()', 'Foo::run()') must name the same function/method as the node at the offsets,
-     * otherwise the report is stale and the call at those offsets is a different one.
+     * The reported callee ('hash()', 'App\send()', 'Foo::run()') must name the same function/method, and the same
+     * namespace or class when both sides state one, as the node at the offsets; otherwise the report is stale.
      */
     private function sameCallee(Node $call, ?string $callee): bool
     {
@@ -259,15 +259,57 @@ final class Fixer
             return true;
         }
 
-        $expected = strtolower(preg_replace('/\(\)$/', '', substr(strrchr('\\' . str_replace(['::', '->'], '\\', $callee), '\\'), 1)) ?? '');
+        $callee = (string) preg_replace('/\(\)$/', '', $callee);
 
-        $actual = match (true) {
-            $call instanceof FuncCall => $call->name instanceof Name ? $call->name->getLast() : null,
-            $call instanceof MethodCall, $call instanceof NullsafeMethodCall, $call instanceof StaticCall => $call->name instanceof Identifier ? $call->name->name : null,
-            default => null,
-        };
+        if (str_contains($callee, '::')) {
+            [$expectedQualifier, $expectedName] = explode('::', $callee, 2);
+        } elseif (str_contains($callee, '->')) {
+            [$expectedQualifier, $expectedName] = ['', substr($callee, (int) strrpos($callee, '->') + 2)];
+        } else {
+            $callee = ltrim($callee, '\\');
+            $pos = strrpos($callee, '\\');
+            [$expectedQualifier, $expectedName] = $pos === false ? ['', $callee] : [substr($callee, 0, $pos), substr($callee, $pos + 1)];
+        }
 
-        return $actual === null || $expected === '' || strtolower($actual) === $expected;
+        $actualQualifier = '';
+        $actualName = null;
+
+        if ($call instanceof FuncCall && $call->name instanceof Name) {
+            $full = ltrim($call->name->toString(), '\\');
+            $pos = strrpos($full, '\\');
+            [$actualQualifier, $actualName] = $pos === false ? ['', $full] : [substr($full, 0, $pos), substr($full, $pos + 1)];
+        } elseif (($call instanceof MethodCall || $call instanceof NullsafeMethodCall || $call instanceof StaticCall) && $call->name instanceof Identifier) {
+            $actualName = $call->name->name;
+            if ($call instanceof StaticCall && $call->class instanceof Name && !in_array(strtolower($call->class->toString()), ['self', 'static', 'parent'], true)) {
+                $actualQualifier = ltrim($call->class->toString(), '\\');
+            }
+        }
+
+        if ($actualName === null || $expectedName === '') {
+            return true;
+        }
+
+        if (strtolower($actualName) !== strtolower($expectedName)) {
+            return false;
+        }
+
+        return $this->qualifiersAgree($actualQualifier, ltrim($expectedQualifier, '\\'));
+    }
+
+    /**
+     * Qualifiers may be written short (imports/aliases) on one side, so one must be a trailing
+     * segment sequence of the other; unrelated namespaces or classes do not agree.
+     */
+    private function qualifiersAgree(string $a, string $b): bool
+    {
+        if ($a === '' || $b === '') {
+            return true;
+        }
+
+        $a = '\\' . strtolower($a);
+        $b = '\\' . strtolower($b);
+
+        return str_ends_with($a, $b) || str_ends_with($b, $a);
     }
 
     /**

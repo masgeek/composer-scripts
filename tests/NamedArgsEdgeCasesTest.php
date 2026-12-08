@@ -10,6 +10,7 @@ use Masgeek\ComposerScripts\NamedArgs\Target;
 use InvalidArgumentException;
 use PhpParser\Node\Expr\FuncCall;
 use PhpParser\Node\Expr\MethodCall;
+use PhpParser\Node\Expr\StaticCall;
 use RuntimeException;
 
 class NamedArgsEdgeCasesTest extends TestCase
@@ -290,6 +291,37 @@ Foo::make(1, 2);
 
         $this->assertFalse($result->changed());
         $this->assertStringContainsString('call not found at the reported position', $result->skipped[0]['reason']);
+    }
+
+    public function test_a_report_for_a_function_in_another_namespace_is_rejected(): void
+    {
+        $src = "<?php\n\\Lib\\send(1, 2);\n\\App\\send(3, 4);\n";
+        $lib = strpos($src, '\\Lib');
+        $app = strpos($src, '\\App');
+
+        $stale = new Target('x.php', 2, 'm', ['to', 'body'], null, $lib, $lib + 14, FuncCall::class, 'App\\send()');
+        $result = (new Fixer())->fix($src, [$stale]);
+        $this->assertFalse($result->changed());
+        $this->assertStringContainsString('call not found at the reported position', $result->skipped[0]['reason']);
+
+        $current = new Target('x.php', 3, 'm', ['to', 'body'], null, $app, $app + 14, FuncCall::class, 'App\\send()');
+        $this->assertStringContainsString('\\App\\send(to: 3, body: 4)', (new Fixer())->fix($src, [$current])->source);
+    }
+
+    public function test_a_report_for_a_different_static_class_is_rejected(): void
+    {
+        $src = "<?php\nBar::make(1, 2);\n";
+        $start = strpos($src, 'Bar');
+
+        $result = (new Fixer())->fix($src, [
+            new Target('x.php', 2, 'm', ['a', 'b'], null, $start, $start + 14, StaticCall::class, 'Foo::make()'),
+        ]);
+        $this->assertFalse($result->changed());
+
+        $result = (new Fixer())->fix($src, [
+            new Target('x.php', 2, 'm', ['a', 'b'], null, $start, $start + 14, StaticCall::class, 'App\\Models\\Bar::make()'),
+        ]);
+        $this->assertSame("<?php\nBar::make(a: 1, b: 2);\n", $result->source);
     }
 
     public function test_a_matching_callee_at_the_reported_position_is_still_fixed(): void
