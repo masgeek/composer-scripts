@@ -324,6 +324,66 @@ Foo::make(1, 2);
         $this->assertSame("<?php\nBar::make(a: 1, b: 2);\n", $result->source);
     }
 
+    public function test_imported_aliases_are_resolved_before_comparing_callees(): void
+    {
+        $src = "<?php\nuse function App\\send as deliver;\nuse App\\Models\\Mailer as M;\ndeliver(1, 2);\nM::make(3, 4);\n";
+        $fn = strpos($src, 'deliver(1');
+        $st = strpos($src, 'M::make');
+
+        $result = (new Fixer())->fix($src, [
+            new Target('x.php', 4, 'm', ['to', 'body'], null, $fn, $fn + 12, FuncCall::class, 'App\\send()'),
+            new Target('x.php', 5, 'm', ['a', 'b'], null, $st, $st + 12, StaticCall::class, 'App\\Models\\Mailer::make()'),
+        ]);
+
+        $this->assertSame([], $result->skipped);
+        $this->assertStringContainsString('deliver(to: 1, body: 2)', $result->source);
+        $this->assertStringContainsString('M::make(a: 3, b: 4)', $result->source);
+
+        $stale = (new Fixer())->fix($src, [
+            new Target('x.php', 4, 'm', ['to', 'body'], null, $fn, $fn + 12, FuncCall::class, 'Other\\send()'),
+        ]);
+        $this->assertFalse($stale->changed());
+    }
+
+    public function test_a_report_using_the_alias_as_written_is_accepted(): void
+    {
+        $src = "<?php\nuse function App\\send as deliver;\ndeliver(1, 2);\n";
+        $fn = strpos($src, 'deliver(1');
+
+        $result = (new Fixer())->fix($src, [
+            new Target('x.php', 3, 'm', ['to', 'body'], null, $fn, $fn + 12, FuncCall::class, 'deliver()'),
+        ]);
+
+        $this->assertStringContainsString('deliver(to: 1, body: 2)', $result->source);
+    }
+
+    public function test_imports_are_scoped_to_their_namespace_block(): void
+    {
+        $src = "<?php\nnamespace A { use One\\Mailer; Mailer::make(1, 2); }\nnamespace B { use Two\\Mailer; Mailer::make(3, 4); }\n";
+        $a = strpos($src, 'Mailer::make(1');
+        $b = strpos($src, 'Mailer::make(3');
+
+        $result = (new Fixer())->fix($src, [
+            new Target('x.php', 2, 'm', ['x', 'y'], null, $a, $a + 17, StaticCall::class, 'One\\Mailer::make()'),
+            new Target('x.php', 3, 'm', ['x', 'y'], null, $b, $b + 17, StaticCall::class, 'One\\Mailer::make()'),
+        ]);
+
+        $this->assertStringContainsString('Mailer::make(x: 1, y: 2)', $result->source);
+        $this->assertStringContainsString('Mailer::make(3, 4)', $result->source);
+    }
+
+    public function test_class_imports_do_not_rename_unqualified_functions(): void
+    {
+        $src = "<?php\nuse Vendor\\Mailer as send;\nsend(1, 2);\n";
+        $fn = strpos($src, 'send(1');
+
+        $result = (new Fixer())->fix($src, [
+            new Target('x.php', 3, 'm', ['to', 'body'], null, $fn, $fn + 9, FuncCall::class, 'send()'),
+        ]);
+
+        $this->assertStringContainsString('send(to: 1, body: 2)', $result->source);
+    }
+
     public function test_a_matching_callee_at_the_reported_position_is_still_fixed(): void
     {
         $src = "<?php\n\$a->run(1, 2);\n";
