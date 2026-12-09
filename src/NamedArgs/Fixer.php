@@ -26,7 +26,10 @@ use ReflectionFunction;
 final class Fixer
 {
     /** @var array{namespaced: bool, functions: array<string, true>, imports: array<string, string>, classes: array<string, string>} */
-    private array $scope = ['namespaced' => false, 'functions' => [], 'imports' => [], 'classes' => []];
+    private array $scope = ['namespaced' => false, 'functions' => [], 'imports' => [], 'classes' => [], 'blocks' => []];
+
+    /** @var array{imports: array<string, string>, classes: array<string, string>} imports in effect at the call being compared */
+    private array $block = ['imports' => [], 'classes' => []];
 
     /**
      * @param  list<Target>  $targets
@@ -274,7 +277,19 @@ final class Fixer
         $actualQualifier = '';
         $actualName = null;
 
+        $this->block = $this->blockAt($call->getStartFilePos());
+
         if ($call instanceof FuncCall && $call->name instanceof Name) {
+            // The rule may report the name as written (`deliver()`) or resolved (`App\send()`); accept either.
+            $written = ltrim($call->name->toString(), '\\');
+            $wpos = strrpos($written, '\\');
+            [$writtenQualifier, $writtenName] = $wpos === false ? ['', $written] : [substr($written, 0, $wpos), substr($written, $wpos + 1)];
+
+            if ($expectedName !== '' && strtolower($writtenName) === strtolower($expectedName)
+                && $this->qualifiersAgree($writtenQualifier, ltrim($expectedQualifier, '\\'))) {
+                return true;
+            }
+
             $full = $this->resolveFunctionName($call->name);
             $pos = strrpos($full, '\\');
             [$actualQualifier, $actualName] = $pos === false ? ['', $full] : [substr($full, 0, $pos), substr($full, $pos + 1)];
@@ -305,11 +320,26 @@ final class Fixer
 
         $key = strtolower($name->toString());
 
-        if ($name->isUnqualified() && isset($this->scope['imports'][$key])) {
-            return $this->scope['imports'][$key];
+        if ($name->isUnqualified()) {
+            // Only `use function` imports apply; class/namespace aliases never rename an unqualified function.
+            return $this->block['imports'][$key] ?? $name->toString();
         }
 
         return $this->resolveClassName($name);
+    }
+
+    /** @return array{imports: array<string, string>, classes: array<string, string>} */
+    private function blockAt(?int $pos): array
+    {
+        $blocks = $this->scope['blocks'];
+
+        for ($i = count($blocks) - 1; $pos !== null && $i >= 0; $i--) {
+            if ($pos >= $blocks[$i]['start'] && $pos <= $blocks[$i]['end']) {
+                return $blocks[$i];
+            }
+        }
+
+        return ['imports' => [], 'classes' => []];
     }
 
     private function resolveClassName(Name $name): string
@@ -323,8 +353,8 @@ final class Fixer
         $segments = explode('\\', $text, 2);
         $first = strtolower($segments[0]);
 
-        if (isset($this->scope['classes'][$first])) {
-            return $this->scope['classes'][$first] . (isset($segments[1]) ? '\\' . $segments[1] : '');
+        if (isset($this->block['classes'][$first])) {
+            return $this->block['classes'][$first] . (isset($segments[1]) ? '\\' . $segments[1] : '');
         }
 
         return $text;
@@ -348,7 +378,7 @@ final class Fixer
 
     /**
      * @param  array<Node>  $ast
-     * @return array{namespaced: bool, functions: array<string, true>, imports: array<string, string>, classes: array<string, string>}
+     * @return array{namespaced: bool, functions: array<string, true>, imports: array<string, string>, classes: array<string, string>, blocks: list<array{start: int, end: int, imports: array<string, string>, classes: array<string, string>}>}
      */
     private function scopeOf(array $ast): array
     {
@@ -365,6 +395,20 @@ final class Fixer
             /** @var array<string, string> alias => fully qualified class/namespace name */
             public array $classes = [];
 
+            /** @var list<array{start: int, end: int, imports: array<string, string>, classes: array<string, string>}> */
+            public array $blocks = [['start' => 0, 'end' => PHP_INT_MAX, 'imports' => [], 'classes' => []]];
+
+            private int $current = 0;
+
+            public function leaveNode(Node $node)
+            {
+                if ($node instanceof Node\Stmt\Namespace_) {
+                    $this->current = 0;
+                }
+
+                return null;
+            }
+
             private function import(int $type, Node\UseItem $use, string $prefix = ''): void
             {
                 $full = ($prefix !== '' ? $prefix . '\\' : '') . $use->name->toString();
@@ -372,15 +416,19 @@ final class Fixer
 
                 if ($type === Node\Stmt\Use_::TYPE_FUNCTION) {
                     $this->imports[$alias] = $full;
+                    $this->blocks[$this->current]['imports'][$alias] = $full;
                 } elseif ($type === Node\Stmt\Use_::TYPE_NORMAL) {
                     $this->classes[$alias] = $full;
+                    $this->blocks[$this->current]['classes'][$alias] = $full;
                 }
             }
 
             public function enterNode(Node $node)
             {
-                if ($node instanceof Node\Stmt\Namespace_ && $node->name !== null) {
-                    $this->namespaced = true;
+                if ($node instanceof Node\Stmt\Namespace_) {
+                    $this->blocks[] = ['start' => $node->getStartFilePos(), 'end' => $node->getEndFilePos(), 'imports' => [], 'classes' => []];
+                    $this->current = count($this->blocks) - 1;
+                    $this->namespaced = $this->namespaced || $node->name !== null;
                 } elseif ($node instanceof Node\Stmt\Function_) {
                     $this->functions[strtolower($node->name->name)] = true;
                 } elseif ($node instanceof Node\Stmt\Use_) {
@@ -399,7 +447,7 @@ final class Fixer
 
         (new NodeTraverser($visitor))->traverse($ast);
 
-        return ['namespaced' => $visitor->namespaced, 'functions' => $visitor->functions, 'imports' => $visitor->imports, 'classes' => $visitor->classes];
+        return ['namespaced' => $visitor->namespaced, 'functions' => $visitor->functions, 'imports' => $visitor->imports, 'classes' => $visitor->classes, 'blocks' => $visitor->blocks];
     }
 
     /**
