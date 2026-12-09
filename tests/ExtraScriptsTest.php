@@ -117,6 +117,23 @@ class ExtraScriptsTest extends TestCase
         CodeQuality::diff($this->createEvent($repo . DIRECTORY_SEPARATOR . 'vendor', ['--base=origin/does-not-exist'], $this->createIoCollector()));
     }
 
+    public function test_phpstan_diff_works_in_a_repository_without_commits(): void
+    {
+        $repo = $this->createTempDir();
+        $log = $repo . DIRECTORY_SEPARATOR . 'phpstan.log';
+        $this->createLoggingBatch($repo . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . $this->scriptName('phpstan'), $log);
+        $this->writeFile($repo . DIRECTORY_SEPARATOR . 'staged.php', "<?php\n");
+        $this->writeFile($repo . DIRECTORY_SEPARATOR . 'loose.php', "<?php\n");
+        chdir($repo);
+        shell_exec('git init -q && git add staged.php 2>&1');
+
+        CodeQuality::diff($this->createEvent($repo . DIRECTORY_SEPARATOR . 'vendor', [], $this->createIoCollector()));
+
+        $line = $this->readLogLines($log)[0];
+        $this->assertStringContainsString('staged.php', $line);
+        $this->assertStringContainsString('loose.php', $line);
+    }
+
     public function test_php_compat_keeps_the_default_path_when_options_take_separate_values(): void
     {
         $log = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'compat-' . bin2hex(random_bytes(6)) . '.log';
