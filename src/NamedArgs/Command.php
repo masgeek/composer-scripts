@@ -90,14 +90,21 @@ TXT;
         $totalSkipped = 0;
         $failures = 0;
 
+        $queue = [];
         foreach ($grouped as $file => $targets) {
             $path = $this->isAbsolute($file) ? $file : $project . DIRECTORY_SEPARATOR . $file;
 
-            if ($filters !== [] && !$this->matches($this->normalize($path), $filters)) {
-                continue;
+            if ($filters === [] || $this->matches($this->normalize($path), $filters)) {
+                $queue[] = [$path, $targets];
             }
+        }
 
-            $display = $this->relative($project, $path);
+        $total = count($queue);
+        $this->line(sprintf('Fixing %d file(s) with named-argument errors...', $total));
+
+        foreach ($queue as $index => [$path, $targets]) {
+            $progress = sprintf('[%d/%d] ', $index + 1, $total);
+            $display = $progress . $this->relative($project, $path);
             $source = is_file($path) ? file_get_contents($path) : false;
 
             if ($source === false) {
@@ -248,7 +255,7 @@ TXT;
 
         $this->line($options['paths'] === [] ? 'Running PHPStan (this can take a while)...' : 'Running PHPStan on ' . implode(', ', $options['paths']) . '...');
 
-        [$stdout, $stderr] = $this->exec($cmd, $project);
+        [$stdout, $stderr] = $this->exec($cmd, $project, fn (int $seconds) => $this->line("  PHPStan still running... {$seconds}s elapsed"));
 
         if (!str_contains($stdout, '{')) {
             throw new RuntimeException(
@@ -281,7 +288,7 @@ TXT;
      * @param  list<string>  $cmd
      * @return array{0: string, 1: string, 2: int}
      */
-    private function exec(array $cmd, ?string $cwd): array
+    private function exec(array $cmd, ?string $cwd, ?callable $heartbeat = null): array
     {
         $process = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd);
 
@@ -294,6 +301,8 @@ TXT;
 
         $stdout = '';
         $stderr = '';
+        $started = time();
+        $beat = 0;
 
         while (true) {
             $read = [$pipes[1], $pipes[2]];
@@ -311,6 +320,13 @@ TXT;
 
             if (feof($pipes[1]) && feof($pipes[2])) {
                 break;
+            }
+
+            // One line every 10 seconds: visible in CI logs and when piped, unlike a spinner.
+            $elapsed = time() - $started;
+            if ($heartbeat !== null && intdiv($elapsed, 10) > $beat) {
+                $beat = intdiv($elapsed, 10);
+                $heartbeat($elapsed);
             }
 
             if ($changed === false) {

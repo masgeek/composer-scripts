@@ -255,6 +255,8 @@ f(1, 2);
         $this->assertSame("<?php
 f(1, 2);
 ", file_get_contents($dir . '/src/a.php'));
+        $this->assertContains('Fixing 1 file(s) with named-argument errors...', $out);
+        $this->assertContains('[1/1] src/a.php: would fix 1, skipped 0', $out);
 
         $out = [];
         $this->assertSame(2, $this->command($out)->run(['-x']));
