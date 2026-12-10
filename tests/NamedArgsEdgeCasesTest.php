@@ -88,6 +88,21 @@ class NamedArgsEdgeCasesTest extends TestCase
         $this->assertSame("<?php\n\$h = hash(algo: 'sha256', data: \$d);\n", file_get_contents($file));
     }
 
+    public function test_paths_are_passed_to_phpstan_to_narrow_the_analysis(): void
+    {
+        $dir = $this->createTempDir();
+        file_put_contents($dir . '/fake-phpstan.php', "<?php
+file_put_contents(__DIR__ . '/argv.txt', implode(' ', \$argv));
+echo '{\"files\":{}}';
+");
+
+        $out = [];
+        $this->command($out)->run(["--project={$dir}", "--phpstan={$dir}/fake-phpstan.php", '--path=app/Http', '--', 'src']);
+
+        $argv = file_get_contents($dir . '/argv.txt');
+        $this->assertStringEndsWith('-- app/Http src', $argv);
+    }
+
     public function test_phpstan_without_json_or_binary_is_reported(): void
     {
         $dir = $this->createTempDir();
