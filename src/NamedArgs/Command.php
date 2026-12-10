@@ -306,6 +306,13 @@ TXT;
                 throw new RuntimeException('cannot start ' . $cmd[0]);
             }
 
+            if ($heartbeat === null) {
+                // Nothing to report while waiting, so block instead of polling (keeps short runs like `php -l` fast).
+                $exitCode = proc_close($process);
+
+                return [(string) file_get_contents($outFile), (string) file_get_contents($errFile), $exitCode];
+            }
+
             $started = microtime(true);
             $beat = 0;
             $exitCode = -1;
@@ -323,7 +330,7 @@ TXT;
 
                 // One line per interval (10s by default): visible in CI logs and when piped, unlike a spinner.
                 $elapsed = microtime(true) - $started;
-                if ($heartbeat !== null && $elapsed >= ($beat + 1) * $this->heartbeatInterval) {
+                if ($elapsed >= ($beat + 1) * $this->heartbeatInterval) {
                     $beat = (int) floor($elapsed / $this->heartbeatInterval);
                     $heartbeat((int) $elapsed);
                 }
