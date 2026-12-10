@@ -630,7 +630,7 @@ In the **consuming project's** `composer.json`:
     "repositories": [
         {
             "type": "path",
-            "url": "../composer-scripts",
+            "url": "D:/dev/php/composer-scripts",
             "options": { "symlink": true }
         }
     ],
@@ -645,8 +645,8 @@ In the **consuming project's** `composer.json`:
 }
 ```
 
-`url` is the path to this checkout, relative to the consuming project (absolute paths work too, for example
-`D:/dev/php/composer-scripts` on Windows). Then install it:
+`url` is the absolute path to your local checkout of this package (adjust it to where you cloned it; use forward
+slashes on Windows, and `/home/you/composer-scripts`-style paths elsewhere). Then install it:
 
 ```bash
 composer update masgeek/composer-scripts
