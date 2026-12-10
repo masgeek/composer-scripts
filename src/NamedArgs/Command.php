@@ -238,6 +238,10 @@ TXT;
         }
 
         // Narrow the analysis itself, not just the fixing: PHPStan then scans only these paths.
+        if ($options['paths'] !== []) {
+            $cmd[] = '--'; // a path starting with '-' must not be read as an option
+        }
+
         foreach ($options['paths'] as $path) {
             $cmd[] = $path;
         }

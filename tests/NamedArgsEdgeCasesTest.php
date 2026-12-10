@@ -100,7 +100,7 @@ echo '{\"files\":{}}';
         $this->command($out)->run(["--project={$dir}", "--phpstan={$dir}/fake-phpstan.php", '--path=app/Http', '--', 'src']);
 
         $argv = file_get_contents($dir . '/argv.txt');
-        $this->assertStringEndsWith('app/Http src', $argv);
+        $this->assertStringEndsWith('-- app/Http src', $argv);
     }
 
     public function test_phpstan_without_json_or_binary_is_reported(): void
