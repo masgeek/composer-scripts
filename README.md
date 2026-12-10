@@ -23,7 +23,13 @@ Reusable, framework-agnostic Composer script callbacks for PHP projects — test
 - [Extending the package](#extending-the-package)
 - [Requirements](#requirements)
 - [Upgrading — breaking changes](#upgrading--breaking-changes)
+- [Environment variables](#environment-variables)
 - [Named-arguments fixer](#named-arguments-fixer)
+  - [Setup](#setup-required-once-per-project)
+  - [Usage](#usage)
+  - [Troubleshooting](#troubleshooting)
+- [Development](#development)
+  - [Local symlink](#trying-your-changes-in-a-real-project-local-symlink)
 
 ---
 
@@ -511,6 +517,160 @@ Framework-agnostic — works with Laravel, Symfony, or plain PHP projects. Larav
 Each script only requires its own tool (`pest`, `pint`, `phpstan`, `sonar-scanner`, etc.)
 and only when that specific script is run.
 
+## Environment variables
+
+| Variable | Used by | Default |
+|---|---|---|
+| `DEV_PORT` | `dev` | `8000` |
+| `PHPSTAN_MEMORY_LIMIT` | `phpstan:*`, `fix:named-args`, `fix:all` | `256M` for `phpstan:analyse`, `1G` for the fixer |
+| `PHP_COMPAT_VERSION` | `php:compat` | `8.2-` |
+
+---
+
 ## Named-arguments fixer
 
+Rewrites positional arguments to named ones for PHPStan `namedArguments.required` errors
+(raised by your project's own `EnforceNamedArgumentsRule`). Parameter names come from PHPStan itself, so
+framework, facade and internal calls resolve correctly. Nothing else in a file changes (formatting,
+comments and line endings are preserved), and every rewritten file is re-parsed and `php -l` checked before
+it is written. Calls that cannot be resolved safely are **reported, never guessed**: spread arguments,
+variadic parameters, first-class callables, dynamic callees, unknown classes and ambiguous callees.
+
+### Setup (required once per project)
+
+The fixer needs two things in your `phpstan.neon`: the `namedArgs` error formatter, and a rule that attaches
+metadata to its errors.
+
+```neon
+services:
+    # 1. The error formatter — without it PHPStan fails with:
+    #    Error formatter "namedArgs" not found
+    errorFormatter.namedArgs:
+        class: Masgeek\ComposerScripts\NamedArgs\ErrorFormatter
+
+    # 2. Your rule, constructed with a ReflectionProvider so it can emit metadata
+    -
+        class: App\PHPStan\Rules\EnforceNamedArgumentsRule
+        arguments:
+            minimumArgCount: 2
+            allowedFunctions: []
+            reflectionProvider: @PHPStan\Reflection\ReflectionProvider
+        tags:
+            - phpstan.rules.rule
+```
+
+If `phpstan.neon` already has a `services:` block, add the entries under it rather than declaring a second one.
+The rule must call `ParameterResolver::metadata()`; see the
+[full guide](docs/named-args-fixer.md#wiring-it-into-a-project) for the rule changes.
+
+Without rule metadata only PHP built-in functions are resolved (via reflection); everything else is reported.
+
+### Usage
+
+```bash
+composer fix:named-args -- --dry-run            # report only, write nothing
+composer fix:named-args                         # fix everything
+composer fix:named-args -- --path=app/Http      # limit to a path (repeatable)
+composer fix:all                                # fixer, then `phpstan analyse --fix`
+
+# Reuse a saved report instead of re-running PHPStan
+php vendor/bin/phpstan analyse --error-format=namedArgs > report.json
+composer fix:named-args -- --json=report.json
+```
+
+| Option | Purpose |
+|---|---|
+| `--project=DIR` | Project root (default: current directory) |
+| `--json=FILE\|-` | Read a saved report from a file or stdin instead of running PHPStan |
+| `--phpstan=BIN` | PHPStan binary (default: `vendor/bin/phpstan`) |
+| `--config=FILE` | PHPStan config file, passed as `-c` |
+| `--memory-limit=N` | PHPStan memory limit (default: `$PHPSTAN_MEMORY_LIMIT` or `1G`) |
+| `--format=NAME` | Error formatter that emits metadata (default: `namedArgs`) |
+| `--path=PATH` | Only fix files under this path |
+| `--dry-run` | Report what would change without writing |
+| `--no-lint` | Skip the `php -l` check on rewritten files |
+
+**Exit codes:** `0` nothing left to do, `1` some calls were skipped or failed lint, `2` usage or runtime error.
+For `fix:all`, extra arguments go to the fixer only; if the fixer leaves calls for manual review,
+`phpstan:fix` still runs and the script fails at the end so the leftovers are not missed.
+
+### Troubleshooting
+
+| Message | Cause and fix |
+|---|---|
+| `Error formatter "namedArgs" not found` / `PHPStan produced no JSON` | The formatter is not registered. Add the `errorFormatter.namedArgs` service shown in [Setup](#setup-required-once-per-project). |
+| `no parameter metadata available` | The rule is not emitting metadata. Update it to call `ParameterResolver::metadata()` and re-run PHPStan (clear its result cache if needed). |
+| `cannot prove the call targets the global function` | No metadata and the call could be shadowed (namespaced file, local definition or `use function`). Fix the rule wiring above. |
+| `call not found at the reported position` | The report is stale — the file changed after PHPStan ran. Re-run the fixer without `--json`. |
+| `cannot read PHPStan JSON from …` | The `--json` file is missing or empty. |
+
 Full guide: [docs/named-args-fixer.md](docs/named-args-fixer.md).
+
+---
+
+## Development
+
+```bash
+composer install
+composer test                       # PHPUnit, no coverage
+composer test -- --filter=NAME      # a single test or class
+composer test:coverage              # needs Xdebug or PCOV
+```
+
+### Trying your changes in a real project (local symlink)
+
+Point the consuming project at your local checkout with a Composer
+[`path` repository](https://getcomposer.org/doc/05-repositories.md#path). Composer symlinks the package into
+`vendor/`, so edits here take effect immediately with no reinstall.
+
+In the **consuming project's** `composer.json`:
+
+```json
+{
+    "repositories": [
+        {
+            "type": "path",
+            "url": "D:/dev/php/composer-scripts",
+            "options": { "symlink": true }
+        }
+    ],
+    "require-dev": {
+        "masgeek/composer-scripts": "*@dev"
+    },
+    "config": {
+        "allow-plugins": {
+            "masgeek/composer-scripts": true
+        }
+    }
+}
+```
+
+`url` is the absolute path to your local checkout of this package (adjust it to where you cloned it; use forward
+slashes on Windows, and `/home/you/composer-scripts`-style paths elsewhere). Then install it:
+
+```bash
+composer update masgeek/composer-scripts
+```
+
+Verify the link:
+
+```bash
+composer show masgeek/composer-scripts    # "source" should show the local path
+composer scripts                          # the plugin's scripts should be listed
+```
+
+Notes:
+
+- `composer.json` changes in this package (for example `require` or `autoload`) are only picked up after
+  re-running `composer update masgeek/composer-scripts`; PHP changes under `src/` apply instantly.
+- On Windows, creating symlinks needs Developer Mode or an elevated shell. If Composer cannot symlink it falls
+  back to copying the files, and you must re-run `composer update masgeek/composer-scripts` after every change.
+- To switch back to the released version, remove the `repositories` entry and run
+  `composer update masgeek/composer-scripts`.
+- Do not commit the `path` repository to the consuming project.
+
+### Adding scripts
+
+Adding or renaming a script means updating three places together: `Plugin::DEFAULT_SCRIPTS`
+(`src/Plugin.php`), [`scripts.json`](scripts.json), and the table in
+[All available scripts](#all-available-scripts).
