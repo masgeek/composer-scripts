@@ -29,7 +29,6 @@ Reusable, framework-agnostic Composer script callbacks for PHP projects — test
   - [Usage](#usage)
   - [Troubleshooting](#troubleshooting)
 - [Development](#development)
-  - [Local symlink](#trying-your-changes-in-a-real-project-local-symlink)
 
 ---
 
@@ -610,67 +609,10 @@ Full guide: [docs/named-args-fixer.md](docs/named-args-fixer.md).
 
 ## Development
 
+Contributing, local setup, running the tests, symlinking the package into another project and the release flow are
+covered in the [Development guide](docs/development.md).
+
 ```bash
 composer install
-composer test                       # PHPUnit, no coverage
-composer test -- --filter=NAME      # a single test or class
-composer test:coverage              # needs Xdebug or PCOV
+composer test
 ```
-
-### Trying your changes in a real project (local symlink)
-
-Point the consuming project at your local checkout with a Composer
-[`path` repository](https://getcomposer.org/doc/05-repositories.md#path). Composer symlinks the package into
-`vendor/`, so edits here take effect immediately with no reinstall.
-
-In the **consuming project's** `composer.json`:
-
-```json
-{
-    "repositories": [
-        {
-            "type": "path",
-            "url": "D:/dev/php/composer-scripts",
-            "options": { "symlink": true }
-        }
-    ],
-    "require-dev": {
-        "masgeek/composer-scripts": "*@dev"
-    },
-    "config": {
-        "allow-plugins": {
-            "masgeek/composer-scripts": true
-        }
-    }
-}
-```
-
-`url` is the absolute path to your local checkout of this package (adjust it to where you cloned it; use forward
-slashes on Windows, and `/home/you/composer-scripts`-style paths elsewhere). Then install it:
-
-```bash
-composer update masgeek/composer-scripts
-```
-
-Verify the link:
-
-```bash
-composer show masgeek/composer-scripts    # "source" should show the local path
-composer scripts                          # the plugin's scripts should be listed
-```
-
-Notes:
-
-- `composer.json` changes in this package (for example `require` or `autoload`) are only picked up after
-  re-running `composer update masgeek/composer-scripts`; PHP changes under `src/` apply instantly.
-- On Windows, creating symlinks needs Developer Mode or an elevated shell. If Composer cannot symlink it falls
-  back to copying the files, and you must re-run `composer update masgeek/composer-scripts` after every change.
-- To switch back to the released version, remove the `repositories` entry and run
-  `composer update masgeek/composer-scripts`.
-- Do not commit the `path` repository to the consuming project.
-
-### Adding scripts
-
-Adding or renaming a script means updating three places together: `Plugin::DEFAULT_SCRIPTS`
-(`src/Plugin.php`), [`scripts.json`](scripts.json), and the table in
-[All available scripts](#all-available-scripts).
