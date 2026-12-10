@@ -24,7 +24,8 @@ Options:
   --config=FILE      PHPStan configuration file, passed as -c
   --memory-limit=N   PHPStan memory limit (default: $PHPSTAN_MEMORY_LIMIT or 1G)
   --format=NAME      PHPStan error formatter that emits metadata (default: namedArgs)
-  --path=PATH        Only fix files under this path (repeatable; also accepted after `--`)
+  --path=PATH        Only analyse and fix files under this path (repeatable; also accepted after `--`).
+                     Passed to PHPStan, so the run is faster; ignored by --json, which only filters
   --dry-run          Report what would change without writing files
   --no-lint          Skip the `php -l` check on rewritten files
   -h, --help         Show this help
@@ -220,7 +221,7 @@ TXT;
     }
 
     /**
-     * @param  array{phpstan: string|null, config: string|null, memory: string, format: string}  $options
+     * @param  array{phpstan: string|null, config: string|null, memory: string, format: string, paths: list<string>}  $options
      */
     private function runPhpstan(string $project, array $options): string
     {
@@ -236,7 +237,12 @@ TXT;
             $cmd[] = '--configuration=' . $options['config'];
         }
 
-        $this->line('Running PHPStan (this can take a while)...');
+        // Narrow the analysis itself, not just the fixing: PHPStan then scans only these paths.
+        foreach ($options['paths'] as $path) {
+            $cmd[] = $path;
+        }
+
+        $this->line($options['paths'] === [] ? 'Running PHPStan (this can take a while)...' : 'Running PHPStan on ' . implode(', ', $options['paths']) . '...');
 
         [$stdout, $stderr] = $this->exec($cmd, $project);
 
