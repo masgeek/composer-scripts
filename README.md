@@ -23,7 +23,12 @@ Reusable, framework-agnostic Composer script callbacks for PHP projects — test
 - [Extending the package](#extending-the-package)
 - [Requirements](#requirements)
 - [Upgrading — breaking changes](#upgrading--breaking-changes)
+- [Environment variables](#environment-variables)
 - [Named-arguments fixer](#named-arguments-fixer)
+  - [Setup](#setup-required-once-per-project)
+  - [Usage](#usage)
+  - [Troubleshooting](#troubleshooting)
+- [Development](#development)
 
 ---
 
@@ -511,6 +516,103 @@ Framework-agnostic — works with Laravel, Symfony, or plain PHP projects. Larav
 Each script only requires its own tool (`pest`, `pint`, `phpstan`, `sonar-scanner`, etc.)
 and only when that specific script is run.
 
+## Environment variables
+
+| Variable | Used by | Default |
+|---|---|---|
+| `DEV_PORT` | `dev` | `8000` |
+| `PHPSTAN_MEMORY_LIMIT` | `phpstan:*`, `fix:named-args`, `fix:all` | `256M` for `phpstan:analyse`, `1G` for the fixer |
+| `PHP_COMPAT_VERSION` | `php:compat` | `8.2-` |
+
+---
+
 ## Named-arguments fixer
 
+Rewrites positional arguments to named ones for PHPStan `namedArguments.required` errors
+(raised by your project's own `EnforceNamedArgumentsRule`). Parameter names come from PHPStan itself, so
+framework, facade and internal calls resolve correctly. Nothing else in a file changes (formatting,
+comments and line endings are preserved), and every rewritten file is re-parsed and `php -l` checked before
+it is written. Calls that cannot be resolved safely are **reported, never guessed**: spread arguments,
+variadic parameters, first-class callables, dynamic callees, unknown classes and ambiguous callees.
+
+### Setup (required once per project)
+
+The fixer needs two things in your `phpstan.neon`: the `namedArgs` error formatter, and a rule that attaches
+metadata to its errors.
+
+```neon
+services:
+    # 1. The error formatter — without it PHPStan fails with:
+    #    Error formatter "namedArgs" not found
+    errorFormatter.namedArgs:
+        class: Masgeek\ComposerScripts\NamedArgs\ErrorFormatter
+
+    # 2. Your rule, constructed with a ReflectionProvider so it can emit metadata
+    -
+        class: App\PHPStan\Rules\EnforceNamedArgumentsRule
+        arguments:
+            minimumArgCount: 2
+            allowedFunctions: []
+            reflectionProvider: @PHPStan\Reflection\ReflectionProvider
+        tags:
+            - phpstan.rules.rule
+```
+
+If `phpstan.neon` already has a `services:` block, add the entries under it rather than declaring a second one.
+The rule must call `ParameterResolver::metadata()`; see the
+[full guide](docs/named-args-fixer.md#wiring-it-into-a-project) for the rule changes.
+
+Without rule metadata only PHP built-in functions are resolved (via reflection); everything else is reported.
+
+### Usage
+
+```bash
+composer fix:named-args -- --dry-run            # report only, write nothing
+composer fix:named-args                         # fix everything
+composer fix:named-args -- --path=app/Http      # limit to a path (repeatable)
+composer fix:all                                # fixer, then `phpstan analyse --fix`
+
+# Reuse a saved report instead of re-running PHPStan
+php vendor/bin/phpstan analyse --error-format=namedArgs > report.json
+composer fix:named-args -- --json=report.json
+```
+
+| Option | Purpose |
+|---|---|
+| `--project=DIR` | Project root (default: current directory) |
+| `--json=FILE\|-` | Read a saved report from a file or stdin instead of running PHPStan |
+| `--phpstan=BIN` | PHPStan binary (default: `vendor/bin/phpstan`) |
+| `--config=FILE` | PHPStan config file, passed as `-c` |
+| `--memory-limit=N` | PHPStan memory limit (default: `$PHPSTAN_MEMORY_LIMIT` or `1G`) |
+| `--format=NAME` | Error formatter that emits metadata (default: `namedArgs`) |
+| `--path=PATH` | Only fix files under this path |
+| `--dry-run` | Report what would change without writing |
+| `--no-lint` | Skip the `php -l` check on rewritten files |
+
+**Exit codes:** `0` nothing left to do, `1` some calls were skipped or failed lint, `2` usage or runtime error.
+For `fix:all`, extra arguments go to the fixer only; if the fixer leaves calls for manual review,
+`phpstan:fix` still runs and the script fails at the end so the leftovers are not missed.
+
+### Troubleshooting
+
+| Message | Cause and fix |
+|---|---|
+| `Error formatter "namedArgs" not found` / `PHPStan produced no JSON` | The formatter is not registered. Add the `errorFormatter.namedArgs` service shown in [Setup](#setup-required-once-per-project). |
+| `no parameter metadata available` | The rule is not emitting metadata. Update it to call `ParameterResolver::metadata()` and re-run PHPStan (clear its result cache if needed). |
+| `cannot prove the call targets the global function` | No metadata and the call could be shadowed (namespaced file, local definition or `use function`). Fix the rule wiring above. |
+| `call not found at the reported position` | The report is stale — the file changed after PHPStan ran. Re-run the fixer without `--json`. |
+| `cannot read PHPStan JSON from …` | The `--json` file is missing or empty. |
+
 Full guide: [docs/named-args-fixer.md](docs/named-args-fixer.md).
+
+---
+
+## Development
+
+Contributing, local setup, running the tests, symlinking the package into another project and the release flow are
+covered in the [Development guide](docs/development.md).
+
+```bash
+composer install
+composer test
+```

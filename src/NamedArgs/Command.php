@@ -24,7 +24,8 @@ Options:
   --config=FILE      PHPStan configuration file, passed as -c
   --memory-limit=N   PHPStan memory limit (default: $PHPSTAN_MEMORY_LIMIT or 1G)
   --format=NAME      PHPStan error formatter that emits metadata (default: namedArgs)
-  --path=PATH        Only fix files under this path (repeatable; also accepted after `--`)
+  --path=PATH        Only analyse and fix files under this path (repeatable; also accepted after `--`).
+                     Passed to PHPStan, so the run is faster; ignored by --json, which only filters
   --dry-run          Report what would change without writing files
   --no-lint          Skip the `php -l` check on rewritten files
   -h, --help         Show this help
@@ -36,7 +37,7 @@ TXT;
     /**
      * @param  callable(string): void|null  $out
      */
-    public function __construct(?callable $out = null)
+    public function __construct(?callable $out = null, private readonly float $heartbeatInterval = 10.0)
     {
         $this->out = $out ?? static function (string $line): void {
             fwrite(STDOUT, $line . PHP_EOL);
@@ -89,14 +90,21 @@ TXT;
         $totalSkipped = 0;
         $failures = 0;
 
+        $queue = [];
         foreach ($grouped as $file => $targets) {
             $path = $this->isAbsolute($file) ? $file : $project . DIRECTORY_SEPARATOR . $file;
 
-            if ($filters !== [] && !$this->matches($this->normalize($path), $filters)) {
-                continue;
+            if ($filters === [] || $this->matches($this->normalize($path), $filters)) {
+                $queue[] = [$path, $targets];
             }
+        }
 
-            $display = $this->relative($project, $path);
+        $total = count($queue);
+        $this->line(sprintf('Fixing %d file(s) with named-argument errors...', $total));
+
+        foreach ($queue as $index => [$path, $targets]) {
+            $progress = sprintf('[%d/%d] ', $index + 1, $total);
+            $display = $progress . $this->relative($project, $path);
             $source = is_file($path) ? file_get_contents($path) : false;
 
             if ($source === false) {
@@ -220,7 +228,7 @@ TXT;
     }
 
     /**
-     * @param  array{phpstan: string|null, config: string|null, memory: string, format: string}  $options
+     * @param  array{phpstan: string|null, config: string|null, memory: string, format: string, paths: list<string>}  $options
      */
     private function runPhpstan(string $project, array $options): string
     {
@@ -236,9 +244,18 @@ TXT;
             $cmd[] = '--configuration=' . $options['config'];
         }
 
-        $this->line('Running PHPStan (this can take a while)...');
+        // Narrow the analysis itself, not just the fixing: PHPStan then scans only these paths.
+        if ($options['paths'] !== []) {
+            $cmd[] = '--'; // a path starting with '-' must not be read as an option
+        }
 
-        [$stdout, $stderr] = $this->exec($cmd, $project);
+        foreach ($options['paths'] as $path) {
+            $cmd[] = $path;
+        }
+
+        $this->line($options['paths'] === [] ? 'Running PHPStan (this can take a while)...' : 'Running PHPStan on ' . implode(', ', $options['paths']) . '...');
+
+        [$stdout, $stderr] = $this->exec($cmd, $project, fn (int $seconds) => $this->line("  PHPStan still running... {$seconds}s elapsed"));
 
         if (!str_contains($stdout, '{')) {
             throw new RuntimeException(
@@ -271,47 +288,61 @@ TXT;
      * @param  list<string>  $cmd
      * @return array{0: string, 1: string, 2: int}
      */
-    private function exec(array $cmd, ?string $cwd): array
+    private function exec(array $cmd, ?string $cwd, ?callable $heartbeat = null): array
     {
-        $process = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, $cwd);
+        // Output goes to temp files, not pipes: unlike pipes, files cannot fill up and block the child, and polling
+        // the process status keeps working on Windows, where reading a quiet non-blocking pipe blocks.
+        $outFile = tempnam(sys_get_temp_dir(), 'fno');
+        $errFile = tempnam(sys_get_temp_dir(), 'fne');
 
-        if (!is_resource($process)) {
-            throw new RuntimeException('cannot start ' . $cmd[0]);
+        if ($outFile === false || $errFile === false) {
+            throw new RuntimeException('cannot create temp file');
         }
 
-        stream_set_blocking($pipes[1], false);
-        stream_set_blocking($pipes[2], false);
+        try {
+            $process = proc_open($cmd, [1 => ['file', $outFile, 'w'], 2 => ['file', $errFile, 'w']], $pipes, $cwd);
 
-        $stdout = '';
-        $stderr = '';
+            if (!is_resource($process)) {
+                throw new RuntimeException('cannot start ' . $cmd[0]);
+            }
 
-        while (true) {
-            $read = [$pipes[1], $pipes[2]];
-            $write = $except = null;
-            $changed = @stream_select($read, $write, $except, 1);
+            if ($heartbeat === null) {
+                // Nothing to report while waiting, so block instead of polling (keeps short runs like `php -l` fast).
+                $exitCode = proc_close($process);
 
-            foreach ($read as $stream) {
-                $chunk = fread($stream, 65536);
-                if ($stream === $pipes[1]) {
-                    $stdout .= $chunk;
-                } else {
-                    $stderr .= $chunk;
+                return [(string) file_get_contents($outFile), (string) file_get_contents($errFile), $exitCode];
+            }
+
+            $started = microtime(true);
+            $beat = 0;
+            $exitCode = -1;
+
+            while (true) {
+                $status = proc_get_status($process);
+
+                if (!$status['running']) {
+                    $exitCode = $status['exitcode'];
+
+                    break;
+                }
+
+                usleep(50000);
+
+                // One line per interval (10s by default): visible in CI logs and when piped, unlike a spinner.
+                $elapsed = microtime(true) - $started;
+                if ($elapsed >= ($beat + 1) * $this->heartbeatInterval) {
+                    $beat = (int) floor($elapsed / $this->heartbeatInterval);
+                    $heartbeat((int) $elapsed);
                 }
             }
 
-            if (feof($pipes[1]) && feof($pipes[2])) {
-                break;
-            }
+            proc_close($process);
 
-            if ($changed === false) {
-                usleep(50000);
-            }
+            return [(string) file_get_contents($outFile), (string) file_get_contents($errFile), $exitCode];
+        } finally {
+            @unlink($outFile);
+            @unlink($errFile);
         }
-
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-
-        return [$stdout, $stderr, proc_close($process)];
     }
 
     private function isAbsolute(string $path): bool
