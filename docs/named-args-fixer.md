@@ -82,7 +82,7 @@ Two scripts, both injected by the plugin:
 ```bash
 composer fix:named-args -- --dry-run            # report only
 composer fix:named-args                         # fix everything
-composer fix:named-args -- --path=app/Http      # limit to a path
+composer fix:named-args -- --path=app/Http      # analyse and fix only this path (faster)
 php vendor/bin/phpstan analyse --error-format=namedArgs > report.json
 composer fix:named-args -- --json=report.json   # reuse a saved report
 ```
@@ -94,3 +94,9 @@ Options: `--project`, `--json`, `--phpstan`, `--config`, `--memory-limit`, `--fo
 Exit code: `0` nothing left, `1` some calls skipped or failed lint, `2` usage/runtime error.
 
 Without metadata (old rule), only PHP built-in functions are resolved (via reflection); everything else is reported.
+
+## Choosing paths
+
+With no `--path`, PHPStan analyses whatever `parameters.paths` lists in your `phpstan.neon`. With `--path` (repeatable, or after `--`),
+the paths are passed to `phpstan analyse`, so only those paths are scanned and the run is much faster; PHPStan ignores
+`parameters.paths` for that run. With `--json`, no analysis runs and `--path` only filters the saved report.

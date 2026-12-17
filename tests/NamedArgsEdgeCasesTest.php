@@ -88,6 +88,58 @@ class NamedArgsEdgeCasesTest extends TestCase
         $this->assertSame("<?php\n\$h = hash(algo: 'sha256', data: \$d);\n", file_get_contents($file));
     }
 
+    public function test_paths_are_passed_to_phpstan_to_narrow_the_analysis(): void
+    {
+        $dir = $this->createTempDir();
+        file_put_contents($dir . '/fake-phpstan.php', "<?php
+file_put_contents(__DIR__ . '/argv.txt', implode(' ', \$argv));
+echo '{\"files\":{}}';
+");
+
+        $out = [];
+        $this->command($out)->run(["--project={$dir}", "--phpstan={$dir}/fake-phpstan.php", '--path=app/Http', '--', 'src']);
+
+        $argv = file_get_contents($dir . '/argv.txt');
+        $this->assertStringEndsWith('-- app/Http src', $argv);
+    }
+
+    public function test_a_quiet_phpstan_run_emits_heartbeats_and_its_json_is_still_read(): void
+    {
+        $dir = $this->createTempDir();
+        $file = $dir . '/a.php';
+        $source = "<?php
+\$h = hash('sha256', \$d);
+";
+        file_put_contents($file, $source);
+
+        $report = json_encode(['files' => [$file => ['messages' => [[
+            'message' => 'Call to hash() passes 2 positional arguments.',
+            'line' => 2,
+            'identifier' => 'namedArguments.required',
+            'metadata' => ['params' => ['algo', 'data'], 'start' => strpos($source, 'hash'), 'end' => strpos($source, ');'), 'nodeClass' => FuncCall::class, 'callee' => 'hash()'],
+        ]]]]]);
+
+        // Silent for 0.8s, then prints the report: several 0.2s heartbeat intervals pass first.
+        file_put_contents($dir . '/slow-phpstan.php', "<?php
+usleep(800000);
+echo " . var_export($report, true) . ";
+");
+
+        $out = [];
+        $command = new Command(function (string $line) use (&$out): void {
+            $out[] = $line;
+        }, 0.2);
+        $code = $command->run(["--project={$dir}", "--phpstan={$dir}/slow-phpstan.php"]);
+
+        $heartbeats = array_values(array_filter($out, static fn (string $l): bool => str_contains($l, 'PHPStan still running')));
+        $this->assertGreaterThanOrEqual(2, count($heartbeats));
+        $this->assertLessThan(array_search('Fixing 1 file(s) with named-argument errors...', $out, true), array_search($heartbeats[0], $out, true));
+        $this->assertSame(0, $code);
+        $this->assertSame("<?php
+\$h = hash(algo: 'sha256', data: \$d);
+", file_get_contents($file));
+    }
+
     public function test_phpstan_without_json_or_binary_is_reported(): void
     {
         $dir = $this->createTempDir();
@@ -240,6 +292,8 @@ f(1, 2);
         $this->assertSame("<?php
 f(1, 2);
 ", file_get_contents($dir . '/src/a.php'));
+        $this->assertContains('Fixing 1 file(s) with named-argument errors...', $out);
+        $this->assertContains('[1/1] src/a.php: would fix 1, skipped 0', $out);
 
         $out = [];
         $this->assertSame(2, $this->command($out)->run(['-x']));
